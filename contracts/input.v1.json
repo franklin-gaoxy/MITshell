@@ -1,0 +1,12 @@
+{
+  "request": {
+    "version": 1,
+    "sessionId": "demo-b",
+    "source": "composer",
+    "text": "echo 你好\r"
+  },
+  "response": {
+    "sessionId": "demo-b",
+    "output": "echo 你好\r\n"
+  }
+}

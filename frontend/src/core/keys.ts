@@ -1,0 +1,93 @@
+import { actionTable, actions, type Action, type ActionDef, type Focus } from './actions'
+
+export type { Action, ActionDef, Focus }
+export { actionTable, actions }
+
+export interface KeyContext {
+  key: string
+  ctrl: boolean
+  shift?: boolean
+  alt?: boolean
+  meta?: boolean
+  composing?: boolean
+  focus: Focus
+  selected?: boolean
+  fullscreen?: boolean
+}
+
+// ---- 键位弦：Ctrl、Shift 可选，加单个字符或 F1～F12 ----
+export interface Chord { ctrl: boolean; shift: boolean; key: string } // key 为小写
+
+// 用户键位层：动作 ID → 键位弦；'' 表示清除该动作的主键位；缺省表示沿用默认。
+export type KeyBindings = Record<string, string>
+
+function isKey(key: string): boolean {
+  return /^f(?:[1-9]|1[0-2])$/.test(key) || [...key].length === 1 && key !== ' ' && key !== '\t'
+}
+export function parseChord(input: string): Chord | null {
+  const parts = input.split('+').map(s => s.trim().toLowerCase()).filter(Boolean)
+  if (!parts.length) return null
+  const key = parts.pop()!
+  const mods = parts
+  if (mods.some(m => m !== 'ctrl' && m !== 'shift') || new Set(mods).size !== mods.length) return null
+  if (!isKey(key)) return null
+  return { ctrl: mods.includes('ctrl'), shift: mods.includes('shift'), key }
+}
+export function formatChord(c: Chord): string {
+  return [c.ctrl && 'Ctrl', c.shift && 'Shift', c.key.toUpperCase()].filter(Boolean).join('+')
+}
+const chordOf = (b: { ctrl: boolean; shift: boolean; key: string }) =>
+  [b.ctrl && 'ctrl', b.shift && 'shift', b.key].filter(Boolean).join('+')
+
+const allScopes: readonly Focus[] = ['terminal', 'composer', 'field']
+const scopeName = (s: Focus) => ({ terminal: '终端', composer: '撰写窗格', field: '输入框', dialog: '弹窗' })[s]
+
+// 有效动作表：覆盖层只替换各动作的主键位（首个绑定），保留其作用域与条件；
+// 附加键位（如全屏中的 Esc）固定不变。'' 移除主键位，非法值回落默认。
+export function effectiveTable(overrides: KeyBindings = {}): ActionDef[] {
+  return actionTable.map(def => {
+    const raw = overrides[def.id]
+    if (raw === undefined) return def
+    const primary = def.bindings[0]
+    if (raw === '') return { ...def, bindings: def.bindings.slice(1) }
+    const chord = parseChord(raw)
+    if (!chord || !primary) return def
+    return { ...def, bindings: [{ ...primary, ...chord }, ...def.bindings.slice(1)] }
+  })
+}
+
+// 与候选键位在同一焦点下命中的其他动作；同一作用域相同键位视为冲突，互斥作用域可复用。
+export function chordConflicts(chord: Chord, action: Action, overrides: KeyBindings = {}): string[] {
+  const mine = actions[action].bindings[0]?.scopes ?? allScopes
+  const found: string[] = []
+  for (const def of effectiveTable(overrides)) {
+    if (def.id === action) continue
+    for (const b of def.bindings) {
+      if (b.key !== chord.key || b.ctrl !== chord.ctrl || b.shift !== chord.shift) continue
+      const where = (b.scopes ?? allScopes).filter(s => mine.includes(s)).map(scopeName).join('、')
+      if (where) found.push(`${def.label}（${where}）`)
+    }
+  }
+  return found
+}
+
+// 动作默认主键位的键位弦；无主键位时为 ''。
+export const defaultChord = (action: Action): string => {
+  const b = actions[action].bindings[0]
+  return b ? chordOf(b) : ''
+}
+
+// Undefined lets xterm, CodeMirror or the current native input handle the event.
+// 输入法组合态与弹窗一律透传；未命中的修饰组合不拦截。
+export function resolveKey(e: KeyContext, table: readonly ActionDef[] = actionTable): Action | undefined {
+  if (e.composing || e.focus === 'dialog' || e.alt || e.meta) return
+  const key = e.key.toLowerCase()
+  const shift = !!e.shift
+  for (const def of table) for (const b of def.bindings) {
+    if (b.scopes && !b.scopes.includes(e.focus)) continue
+    if (key !== b.key || e.ctrl !== b.ctrl || shift !== b.shift) continue
+    if (b.when === 'selected' && !e.selected) continue
+    if (b.when === 'fullscreen-only' && !e.fullscreen) continue
+    return def.id
+  }
+}

@@ -1,0 +1,534 @@
+{
+  "version": 1,
+  "status": "implemented",
+  "tools": [
+    {
+      "name": "mitshell_connect",
+      "description": "按已授权的本地配置别名创建独立远端 SSH 连接。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "profileId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "profileId"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "sessionId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "profileId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              }
+            },
+            "required": [
+              "ok",
+              "sessionId",
+              "profileId"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "const": false
+              },
+              "code": {
+                "enum": [
+                  "DISABLED",
+                  "DENIED",
+                  "INVALID_INPUT",
+                  "HOST_KEY_REQUIRED",
+                  "HOST_KEY_CHANGED",
+                  "AUTH_FAILED",
+                  "SESSION_CLOSED",
+                  "NOT_FOUND",
+                  "REQUEST_CONFLICT",
+                  "TRANSPORT_ERROR",
+                  "RESULT_EXPIRED",
+                  "EXEC_UNSUPPORTED",
+                  "OUTCOME_UNKNOWN"
+                ]
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok",
+              "code",
+              "message"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "mitshell_exec",
+      "description": "在指定连接上提交一次非交互命令，返回首段输出。相同请求不得重复执行。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "requestId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "command": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 16384,
+            "pattern": "\\S"
+          },
+          "timeoutMs": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 300000,
+            "default": 30000
+          },
+          "waitMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000,
+            "default": 3000
+          }
+        },
+        "required": [
+          "sessionId",
+          "requestId",
+          "command"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "sessionId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "requestId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "status": {
+                "enum": [
+                  "running",
+                  "exited",
+                  "timed_out",
+                  "cancelled",
+                  "unknown"
+                ]
+              },
+              "stdout": {
+                "type": "string"
+              },
+              "stderr": {
+                "type": "string"
+              },
+              "exitCode": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "nextCursor": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "truncated": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "ok",
+              "sessionId",
+              "requestId",
+              "status",
+              "stdout",
+              "stderr",
+              "exitCode",
+              "nextCursor",
+              "truncated"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "const": false
+              },
+              "code": {
+                "enum": [
+                  "DISABLED",
+                  "DENIED",
+                  "INVALID_INPUT",
+                  "HOST_KEY_REQUIRED",
+                  "HOST_KEY_CHANGED",
+                  "AUTH_FAILED",
+                  "SESSION_CLOSED",
+                  "NOT_FOUND",
+                  "REQUEST_CONFLICT",
+                  "TRANSPORT_ERROR",
+                  "RESULT_EXPIRED",
+                  "EXEC_UNSUPPORTED",
+                  "OUTCOME_UNKNOWN"
+                ]
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok",
+              "code",
+              "message"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "mitshell_read",
+      "description": "按游标读取同一命令的后续标准输出、标准错误与退出状态。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "requestId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "waitMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000,
+            "default": 1000
+          }
+        },
+        "required": [
+          "sessionId",
+          "requestId",
+          "cursor"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "sessionId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "requestId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "status": {
+                "enum": [
+                  "running",
+                  "exited",
+                  "timed_out",
+                  "cancelled",
+                  "unknown"
+                ]
+              },
+              "stdout": {
+                "type": "string"
+              },
+              "stderr": {
+                "type": "string"
+              },
+              "exitCode": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "nextCursor": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "truncated": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "ok",
+              "sessionId",
+              "requestId",
+              "status",
+              "stdout",
+              "stderr",
+              "exitCode",
+              "nextCursor",
+              "truncated"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "const": false
+              },
+              "code": {
+                "enum": [
+                  "DISABLED",
+                  "DENIED",
+                  "INVALID_INPUT",
+                  "HOST_KEY_REQUIRED",
+                  "HOST_KEY_CHANGED",
+                  "AUTH_FAILED",
+                  "SESSION_CLOSED",
+                  "NOT_FOUND",
+                  "REQUEST_CONFLICT",
+                  "TRANSPORT_ERROR",
+                  "RESULT_EXPIRED",
+                  "EXEC_UNSUPPORTED",
+                  "OUTCOME_UNKNOWN"
+                ]
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok",
+              "code",
+              "message"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "mitshell_cancel",
+      "description": "请求停止指定任务。回执仅说明已收到取消请求。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "requestId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "sessionId",
+          "requestId"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "sessionId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "requestId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "accepted": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "ok",
+              "sessionId",
+              "requestId",
+              "accepted"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "const": false
+              },
+              "code": {
+                "enum": [
+                  "DISABLED",
+                  "DENIED",
+                  "INVALID_INPUT",
+                  "HOST_KEY_REQUIRED",
+                  "HOST_KEY_CHANGED",
+                  "AUTH_FAILED",
+                  "SESSION_CLOSED",
+                  "NOT_FOUND",
+                  "REQUEST_CONFLICT",
+                  "TRANSPORT_ERROR",
+                  "RESULT_EXPIRED",
+                  "EXEC_UNSUPPORTED",
+                  "OUTCOME_UNKNOWN"
+                ]
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok",
+              "code",
+              "message"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "mitshell_disconnect",
+      "description": "关闭当前调用方自己的工具会话，清理其任务和缓存。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "sessionId"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "sessionId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "closed": {
+                "const": true
+              }
+            },
+            "required": [
+              "ok",
+              "sessionId",
+              "closed"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "const": false
+              },
+              "code": {
+                "enum": [
+                  "DISABLED",
+                  "DENIED",
+                  "INVALID_INPUT",
+                  "HOST_KEY_REQUIRED",
+                  "HOST_KEY_CHANGED",
+                  "AUTH_FAILED",
+                  "SESSION_CLOSED",
+                  "NOT_FOUND",
+                  "REQUEST_CONFLICT",
+                  "TRANSPORT_ERROR",
+                  "RESULT_EXPIRED",
+                  "EXEC_UNSUPPORTED",
+                  "OUTCOME_UNKNOWN"
+                ]
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok",
+              "code",
+              "message"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      }
+    }
+  ]
+}

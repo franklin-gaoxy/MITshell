@@ -1,0 +1,45 @@
+# 架构与替换边界
+
+## 当前实现
+
+```text
+App.vue · xterm.js / CodeMirror / Pinia 工作区
+    ↓  交互意图
+core/keys.ts    core/settings.ts    core/workspace.ts
+    ↓
+core/send.ts  →  Transport.send(Input)  →  Receipt
+                     ├─ Web 回显，测试与浏览器开发
+                     └─ adapters/host.ts → Wails Bridge → Go session.Transport → Echo
+```
+
+应用以 Windows 桌面为首个目标。Vue 负责界面，xterm.js 处理终端控制序列，CodeMirror 6 管理文本编辑与撤销栈。终端和编辑器对象由视图管理，不进入可序列化的 Pinia 状态。窗口生命周期由宿主管理。当前 Go 入口仅在 desktop 构建标签下编译。Go 单测可在没有前端产物时执行。
+
+## 后端替换约定
+
+| 边界 | 当前 | 后续 |
+| --- | --- | --- |
+| 终端写入 | TS Transport 与 Go session.Transport，共用 [样例](../contracts/input.v1.json) | 新增 Go SSH 或 Rust 适配器，业务组件只依赖接口 |
+| 宿主 | createHost 提供 transport、name、fullscreen | 单列 WindowPort、ClipboardPort 与管理独立窗口的能力标记 |
+| 设置 | resolveSettings 纯函数 | PreferencesPort.load/save，按 profileId 读写覆盖项 |
+| 连接 | 预览固定两个 ID | SessionPort.open/duplicate/resize/close/subscribe，输出流与回执分离 |
+| [AI 自动化](AI_TOOLS.md) | 本地 MCP stdio → internal/automation.Service → 独立 SSH exec，无需 WebView | 接入 GUI 时提取共用的主机校验和连接策略，保留会话隔离 |
+| 敏感数据 | 无凭据 | 仅后端持凭据，前端接触凭据引用和授权结果 |
+
+切换步骤为实现等价的输入、输出、错误和窗口行为，注册到 createHost，跑共享样例及路由测试，再做单窗与两窗冒烟。只有宿主适配器和构建入口可依赖具体绑定。真实桌面桥不可用时，正式版须明确报错，禁止自动把真实连接伪装成回显。P0 仅供预览，底栏显示 Go 或 Web。
+
+## 对象寿命与所有权
+
+- profileId 是保存的连接配置。另存仅复制非敏感配置和用户明确允许的引用。sessionId 是一次独立运行的会话。复制当前会话打开新 Shell，独立光标、日志、转码器、草稿与滚动记录。
+- windowId 表示系统顶层窗口，paneId 表示分屏区域。每个区域有一组标签和活动标签。每个终端只由一个区域持有。移动标签迁移所属关系，不重新连接。焦点从编辑器切到菜单时保留最近的终端目标。
+- 每个连接代次有独立标识。断线或关闭后，停止接收新输入，取消未确认请求，清理监听、计时器、流、文件和终端；旧代次到达的输出直接丢弃。共享连接仅最后一个通道关闭时释放。
+- 全屏只是展示状态。层级按窗口 → 拆分树 → 窗格 → 标签 → 运行会话组织，不能用布尔 split 长期代替布局树。持久化仅保存布局和配置引用，启动后不得自动重放命令。
+
+## 输出与性能设计（P4 起）
+
+每会话单独接收 SSH 字节，原始日志按需分流，流式解码后按序分批发给终端。接收队列设置字节上限和高低水位。xterm.write 的处理回调发消费确认。达到上限时压低对应连接的读取速度，避免阻塞其他会话。日志写满或失败单独报告。终端尺寸变化去抖后发送有效行列，隐藏的零尺寸不传到远端。
+
+不得把输出正文放进响应式状态或每个字符触发整页更新。先用可控本地流测试高输出、中断、切焦点和关窗，再在授权设备上验证。P0 的逐次回显只用于交互试验。
+
+## 安全要求
+
+首连显示算法和指纹供用户核验，确认后按主机和端口记录，密钥变化默认阻断。凭据不入 JSON、调试输出、历史或仓库。仅允许本地应用页面使用最小化宿主接口，终端文本不可作为 HTML。剪贴板写入、外部链接和文件访问单列权限。会话日志默认关闭，原始日志也可能包含远端回显的秘密。
