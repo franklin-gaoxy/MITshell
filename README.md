@@ -10,7 +10,7 @@
 
 ## 立即试用
 
-打开 `build\MITshell.exe`。界面为 Xshell 式分区：菜单栏、工具栏、会话标签栏、终端区、快速命令栏、撰写窗格与状态栏。单击目标终端或顶部标签，在撰写窗格输入内容。Enter 换行，Ctrl+Enter 发送。Ctrl+Shift+D 在左右并排与单窗间切换。F11 隐藏界面进入纯终端全屏，Esc 或 F11 退出。工具栏“设置”或 Ctrl+, 打开设置窗口，可调字号与配色并即时预览，保存后重启保留；浏览器预览入口的设置仅本次运行有效。
+打开 `build\MITshell.exe`。界面为 Xshell 式分区：菜单栏、工具栏、地址栏、会话标签栏、终端区、快速命令栏、撰写窗格与状态栏。单击目标终端或顶部标签，在撰写窗格输入内容。Enter 换行，Ctrl+Enter 发送。地址下拉可切换当前窗口的本地会话。Ctrl+Shift+D 切换拆分，工具栏可选择方向。在“查看”菜单可隐藏或显示快速命令栏和撰写窗格。F11 隐藏界面进入纯终端全屏，Esc 或 F11 退出。工具栏“设置”或 Ctrl+, 打开设置窗口，可调字号与配色并即时预览，保存后重启保留；浏览器预览入口的设置仅本次运行有效。
 
 ## 开发
 
@@ -40,7 +40,7 @@ Set-Location -LiteralPath 'D:\code\MITshell'
 
 ## 项目地图
 
-- frontend/src/core 包含独立的发送、按键、设置和工作区逻辑。adapters 负责宿主差异，App.vue 连接预览界面。
+- frontend/src/core 包含独立的发送、按键、设置和工作区逻辑。adapters 负责宿主差异，App.vue 组装 components 下各区域，composables 连接动作与界面。
 - main.go 为 Windows 桌面入口。internal/session 持有独立于 Wails 的 Go 输入接口与回显实现。
 - contracts 保存跨语言共享样例。frontend/tests 与 Go 的测试文件验证两边的行为。
 - scripts/check.ps1 是检查与构建的执行入口。build、前端依赖与编译产物由本机生成，不纳入版本管理。

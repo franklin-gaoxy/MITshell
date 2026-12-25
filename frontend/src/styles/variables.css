@@ -1,0 +1,31 @@
+:root {
+  color-scheme: light;
+  --ui-font: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --mono: Consolas, "Microsoft YaHei", monospace;
+  --ui-size: 12px;
+  --face: #f2f2f2;
+  --paper: #fff;
+  --text: #202020;
+  --muted: #575e65;
+  --disabled: #858585;
+  --line: #d1d1d1;
+  --edge: #ababab;
+  --accent: #0078d4;
+  --hover: #e5f3ff;
+  --press: #cce8ff;
+  --selected: #d6ebfc;
+  --highlight: #8bbce4;
+  --tab-active: #202020;
+  --gap: 4px;
+  --inset: 8px;
+  --icon: 16px;
+  --button: 24px;
+  --menu-h: 23px;
+  --tools-h: 29px;
+  --address-h: 26px;
+  --tabs-h: 26px;
+  --quick-h: 26px;
+  --compose-h: 78px;
+  --status-h: 22px;
+  --divider: 5px;
+}

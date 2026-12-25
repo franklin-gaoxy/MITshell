@@ -44,6 +44,15 @@ export const useWorkspace = defineStore('workspace', {
       this.dir = dir ?? this.dir
       return true
     },
+    // 已并排时允许切换方向，无需先合并、再拆分。
+    canArrange(dir: Direction) {
+      return (this.panes.length > 1 && dir !== this.dir)
+        || (this.panes.length < 4 && this.sessions.length > this.panes.length)
+    },
+    arrange(dir: Direction) {
+      if (this.panes.length > 1 && dir !== this.dir) this.dir = dir
+      else this.split(dir)
+    },
     // 取消拆分：只保留当前窗格。
     merge() { this.panes = [this.active]; this.weights = [1] },
     toggleSplit() { if (this.panes.length > 1) this.merge(); else this.split() },

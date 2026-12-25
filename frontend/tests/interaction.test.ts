@@ -34,7 +34,8 @@ describe('键位弦与用户键位层', () => {
     expect(chordConflicts(parseChord('ctrl+shift+d')!, 'split', { split:'' })).toEqual([])
     expect(defaultChord('split')).toBe('ctrl+shift+d')
     // 标签类动作没有键位，只由工具栏、菜单和标签栏触发
-    expect(actionTable.filter(d => !d.bindings.length).map(d => d.id)).toEqual(['new-tab', 'dup-tab', 'close-tab', 'split-down', 'merge', 'new-window'])
+    expect(actionTable.filter(d => !d.bindings.length).map(d => d.id)).toEqual(['new-tab', 'dup-tab', 'close-tab', 'split-down', 'merge', 'new-window',
+      'split-right', 'quick-bar', 'compose-pane', 'about', 'quit'])
   })
 })
 
@@ -187,4 +188,26 @@ it('设置逐字段覆盖，错误值回落，保留 false 和 0，忽略未知�
   expect(p).toEqual({fontSize:19,theme:'paper',clearAfterSend:false,scrollback:0,copyOnSelect:false,keyBindings:{},
     rightClick:'menu',wordSeparator:defaults.wordSeparator})
   expect(resolveSettings(null)).toEqual(defaults)
+})
+
+it('直接切换拆分方向时保留会话、比例、草稿与活动目标', () => {
+  setActivePinia(createPinia())
+  const ws = useWorkspace()
+  ws.focus('demo-b')
+  ws.drafts[ws.active] = 'keep'
+  ws.resize(0, 0.25)
+  expect(ws.canArrange('right')).toBe(false)
+  expect(ws.canArrange('down')).toBe(true)
+  ws.arrange('down')
+  expect(ws.dir).toBe('down')
+  expect(ws.panes).toEqual(['demo-a', 'demo-b'])
+  expect(ws.weights).toEqual([1.25, 0.75])
+  expect(ws.active).toBe('demo-b')
+  expect(ws.drafts[ws.active]).toBe('keep')
+  ws.merge()
+  ws.arrange('right')
+  expect(ws.dir).toBe('right')
+  expect(ws.panes).toEqual(['demo-b', 'demo-a'])
+  ws.close('demo-a')
+  expect(ws.canArrange('down')).toBe(false)
 })

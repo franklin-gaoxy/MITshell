@@ -3,7 +3,8 @@
 ## 当前实现
 
 ```text
-App.vue · xterm.js / CodeMirror / Pinia 工作区
+App.vue → components · xterm.js / CodeMirror / Pinia 工作区
+    ↓  composables/useShell 与 useMenus
     ↓  交互意图
 core/keys.ts    core/settings.ts    core/workspace.ts
     ↓
@@ -20,8 +21,8 @@ core/send.ts  →  Transport.send(Input)  →  Receipt
 | --- | --- | --- |
 | 终端写入 | TS Transport 与 Go session.Transport，共用 [样例](../contracts/input.v1.json) | 新增 Go SSH 或 Rust 适配器，业务组件只依赖接口 |
 | 宿主 | createHost 提供 transport、name、fullscreen | 单列 WindowPort、ClipboardPort 与管理独立窗口的能力标记 |
-| 设置 | resolveSettings 纯函数 | PreferencesPort.load/save，按 profileId 读写覆盖项 |
-| 连接 | 预览固定两个 ID | SessionPort.open/duplicate/resize/close/subscribe，输出流与回执分离 |
+| 设置 | resolveSettings 和 PreferencesPort.load/save | 按 profileId 读写覆盖项 |
+| 连接 | 预览初始两个 ID，新增会话使用递增 ID | SessionPort.open/duplicate/resize/close/subscribe，输出流与回执分离 |
 | [AI 自动化](AI_TOOLS.md) | 本地 MCP stdio → internal/automation.Service → 独立 SSH exec，无需 WebView | 接入 GUI 时提取共用的主机校验和连接策略，保留会话隔离 |
 | 敏感数据 | 无凭据 | 仅后端持凭据，前端接触凭据引用和授权结果 |
 

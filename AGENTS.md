@@ -4,6 +4,8 @@
 
 用户要求 MITshell 的**视觉风格、控件布局、信息密度和交互习惯都参考 Windows 版 Xshell**。任何涉及界面的任务先读 [Xshell 界面基准](docs/XSHELL_UI.md)，再读 [交互约定](docs/INTERACTION.md)。先看用户提供的参考图，缺少时对照官方应用窗口图。保留 MITshell 标识与已有功能。不要把预览版样式或自动测试通过当作用户已认可的视觉效果。
 
+P2.5 起，新增控件必须沿用上述文档的尺寸与交互规范及 frontend/src/styles/variables.css。先定位 components 下对应区域，动作与焦点接线看 composables，避免把业务塞回 App.vue。未经用户确认不得更换整体视觉风格。**用户完成 P2.5 体验并明确同意前，暂停 P3 及后续功能开发。**
+
 ## 每次接手
 
 1. 先读本文件，再看 [当前进度](docs/STATUS.md) 和 [路线图](docs/ROADMAP.md) 的当前阶段。用户指定功能时优先执行该功能。按需读相关章节，不要例行全文扫描、打印锁文件或构建产物。

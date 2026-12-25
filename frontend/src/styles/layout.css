@@ -1,0 +1,112 @@
+body {
+  margin: 0;
+  overflow: hidden;
+  background: var(--face);
+  color: var(--text);
+  font: var(--ui-size) var(--ui-font);
+  user-select: none;
+}
+main, .center { display: flex; flex-direction: column }
+main { height: 100dvh }
+main > *, header > *, .tabbar, .compose > * { box-sizing: border-box; flex: none }
+.workspace, .center, .panes, .terminal-pane { flex: 1 1 0; min-width: 0; min-height: 0 }
+.workspace, .panes { display: flex }
+.menubar, .strip, .tabbar, .tabs, .tab, .compose-title, .statusbar {
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+}
+.menubar { height: var(--menu-h); padding-left: var(--gap) }
+.menubar img { margin-right: var(--gap) }
+.menubar button { height: 100%; padding: 0 var(--inset) }
+.strip { padding: 0 var(--gap); gap: 1px; border-bottom: 1px solid var(--line) }
+.strip::before {
+  content: "";
+  width: 2px;
+  flex: none;
+  height: 15px;
+  margin-right: var(--gap);
+  border-left: 1px dotted var(--edge);
+  border-right: 1px dotted var(--edge);
+}
+.toolbar { height: var(--tools-h); border-top: 1px solid var(--line); overflow-x: auto; scrollbar-width: none }
+.toolbar button, .tabbar > button { flex: none; width: var(--button); height: var(--button); color: #43515d }
+.address { height: var(--address-h); position: relative }
+.address .icon { position: absolute; left: 18px; pointer-events: none }
+.address select {
+  flex: 1;
+  min-width: 0;
+  height: 21px;
+  padding: 0 0 0 22px;
+  background: var(--paper);
+  border: 1px solid var(--edge);
+  text-overflow: ellipsis;
+}
+.address select:hover { border-color: var(--accent) }
+
+.tabbar { height: var(--tabs-h); background: #e6e6e6 }
+.tabs { min-width: 0; overflow-x: auto; scrollbar-width: none; height: 100% }
+.tab { flex: none; height: 100%; border-right: 1px solid #ccc; padding: 0 3px 0 0 }
+.tab:hover { background: var(--paper) }
+.tab.current { color: white; background: var(--tab-active) }
+.tab .tab-title { padding: 0 6px; height: 100%; gap: 5px }
+.tab .tab-title:enabled:is(:hover,:active) { background: transparent; border-color: transparent }
+.tab-title span, .target, .status-text { overflow: hidden; text-overflow: ellipsis }
+.tab-title span { max-width: min(168px, 32vw) }
+.tab-close { width: 18px; height: 18px }
+.tab-close .icon { width: 13px; height: 13px }
+.tab-close:enabled:hover, .caption button:hover { color: white; background: #c42b1c; border-color: transparent }
+
+.panes { background: var(--terminal-bg); overflow: hidden }
+.panes.down { flex-direction: column }
+.terminal-pane { padding: 3px 2px 1px 4px; position: relative; overflow: hidden }
+.multiple .terminal-pane.active::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border: 1px solid var(--accent);
+}
+.term { height: 100%; width: 100% }
+.divider, .grip { background: var(--line); touch-action: none; cursor: row-resize }
+.divider { flex: 0 0 var(--divider) }
+.right .divider { cursor: col-resize }
+.divider:hover, .divider:active, .grip:hover, .grip:active { background: var(--accent) }
+.full .terminal-pane { padding: 2px }
+.full .multiple .terminal-pane.active::after { border-color: transparent }
+
+.quick { height: var(--quick-h); padding-left: var(--gap); overflow-x: auto; scrollbar-width: none }
+.quick > .icon { margin: 0 2px }
+.quick button { padding-inline: var(--inset); height: calc(var(--button) - 2px); font-family: var(--mono) }
+.compose {
+  height: var(--compose-h);
+  min-height: 48px;
+  max-height: min(40dvh, max(48px, 100dvh - 242px));
+  display: flex;
+  flex-direction: column;
+}
+.grip { height: 4px }
+.compose-title {
+  height: 21px;
+  padding-left: var(--inset);
+  background: #e6e9ed;
+  border-bottom: 1px solid var(--line);
+}
+.compose-title .target { margin-right: var(--inset); max-width: 46vw }
+.compose-title button { height: 100%; padding: 0 var(--gap) }
+.editor { min-height: 0; flex: 1; background: var(--paper); user-select: text }
+.editor .cm-editor { height: 100%; font: 13px var(--mono) }
+.editor .cm-editor.cm-focused { outline: 1px solid var(--accent); outline-offset: -1px }
+.editor .cm-scroller { overflow: auto; font-family: inherit }
+.editor .cm-content { padding: 2px 0; caret-color: var(--text) }
+.statusbar { border-top: 1px solid var(--line); height: var(--status-h); padding-right: var(--gap) }
+.statusbar span { padding-inline: var(--inset) }
+.statusbar span + span { border-left: 1px solid var(--line) }
+.status-text { flex: 1 }
+@media (max-height: 540px) {
+  :root { --compose-h: 54px }
+}
+@media (max-width: 580px) {
+  .menubar button { padding-inline: 3px }
+  .statusbar span:nth-last-child(-n+2) { display: none }
+}
