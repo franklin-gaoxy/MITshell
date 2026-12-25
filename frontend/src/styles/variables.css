@@ -3,29 +3,61 @@
   --ui-font: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
   --mono: Consolas, "Microsoft YaHei", monospace;
   --ui-size: 12px;
-  --face: #f2f2f2;
+  --face: #f0f0f0;
   --paper: #fff;
-  --text: #202020;
-  --muted: #575e65;
-  --disabled: #858585;
-  --line: #d1d1d1;
-  --edge: #ababab;
+  --text: #0b0c10;
+  --ink: #1e232a;
+  --subtle: #77808e;
+  --muted: #515761;
+  --disabled: #878e97;
+  --line: #cdd2d7;
+  --edge: #9198a1;
   --accent: #0078d4;
-  --hover: #e5f3ff;
-  --press: #cce8ff;
-  --selected: #d6ebfc;
-  --highlight: #8bbce4;
-  --tab-active: #202020;
+  --hover: #e0effc;
+  --press: #b6daf8;
+  --selected: #cbe6fc;
+  --highlight: #83bcea;
+  --tab-active: #45a8ef;
+  --tab-passive: #a0a7ad;
+  --local-dot: #00b628;
+  --danger: #c42b1c;
   --gap: 4px;
   --inset: 8px;
   --icon: 16px;
   --button: 24px;
-  --menu-h: 23px;
-  --tools-h: 29px;
-  --address-h: 26px;
-  --tabs-h: 26px;
-  --quick-h: 26px;
-  --compose-h: 78px;
-  --status-h: 22px;
-  --divider: 5px;
+  --menu-h: 24px;
+  --tools-h: 34px;
+  --address-h: 27px;
+  --strip-h: 35px;
+  --tab-width: 146.5px;
+  --tabs-h: 28px;
+  --quick-h: 30px;
+  --compose-h: 110px;
+  --status-h: 21px;
+  --status-size: 11px;
+  --item-h: 22.5px;
+  --scroll-width: 14px;
+  --divider: 4px;
+}
+
+/* 低 DPI 保持中文笔画与点击区域清晰，高 DPI 交给系统缩放。 */
+@media (max-resolution: 1.1dppx) {
+  :root {
+    --ui-size: 14px;
+    --status-size: 13px;
+    --icon: 18px;
+    --button: 27px;
+    --menu-h: 28px;
+    --tools-h: 38px;
+    --address-h: 31px;
+    --strip-h: 37px;
+    --tabs-h: 32px;
+    --tab-width: 168px;
+    --quick-h: 34px;
+    --status-h: 24px;
+    --item-h: 26px;
+  }
+}
+@media (max-height: 570px) {
+  :root { --compose-h: 72px; --tools-h: 29px; --address-h: 26px; --tabs-h: 26px; --quick-h: 28px }
 }

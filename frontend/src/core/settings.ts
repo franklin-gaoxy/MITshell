@@ -1,9 +1,10 @@
+import { groupError, examples, copyGroups, type Group } from './commands'
 import { defineStore } from 'pinia'
 import { actionTable, actions, type Action } from './actions'
 import { chordConflicts, parseChord, type KeyBindings } from './keys'
 
 export const defaults = Object.freeze({
-  fontSize: 15 as number,
+  fontSize: 16 as number,
   theme: 'night' as 'night' | 'paper',
   scrollback: 3000 as number,
   clearAfterSend: false as boolean,
@@ -21,7 +22,7 @@ export type ThemeName = Preferences['theme']
 
 // 终端配色方案：界面外框固定为 Xshell 式浅色，这里只切换终端区。
 export const themes: Readonly<Record<ThemeName, Record<string, string>>> = {
-  night: { background: '#000000', foreground: '#e6e6e6', cursor: '#5de2bb', selectionBackground: '#264f78' },
+  night: { background: '#000000', foreground: '#ffffff', cursor: '#00dc34', selectionBackground: '#264f78' },
   paper: { background: '#f6f3ea', foreground: '#33352f', cursor: '#1f8f6b', selectionBackground: '#c9dcd2' },
 }
 
@@ -63,6 +64,8 @@ function sanitizeKeys(raw: Layer): KeyBindings {
 export function settingsError(layer: unknown): string {
   if (!layer || typeof layer !== 'object') return ''
   const p = layer as Layer
+  if ('sharedDraft' in p && typeof p.sharedDraft !== 'boolean') return '共享草稿需为开关值'
+  if ('composeHeight' in p && !validHeight(p.composeHeight)) return '撰写高度超出范围'
   if ('fontSize' in p && !(typeof p.fontSize === 'number' && Number.isInteger(p.fontSize) && p.fontSize >= 8 && p.fontSize <= 48)) return '字号需为 8～48 的整数'
   if ('theme' in p && !(p.theme === 'night' || p.theme === 'paper')) return '主题只能是 night 或 paper'
   if ('scrollback' in p && !(typeof p.scrollback === 'number' && Number.isInteger(p.scrollback) && p.scrollback >= 0 && p.scrollback <= 100000)) return '历史行数需为 0～100000 的整数'
@@ -87,7 +90,13 @@ export function settingsError(layer: unknown): string {
       accepted[def.id] = v
     }
   }
+  if ('quickGroups' in p) return groupError(p.quickGroups, resolveSettings(p).keyBindings)
   return ''
+}
+
+// 高度只记录拖动结束后的整数，实际可见高度仍受窗口约束。
+function validHeight(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 60 && value <= 4096
 }
 
 // 持久化端口：浏览器用内存实现，桌面为 Go 数据目录的 settings.json。
@@ -102,6 +111,7 @@ export const usePreferences = defineStore('preferences', {
   state: () => ({
     saved: {} as Record<string, unknown>, // 已持久化的显式覆盖项
     ready: false,
+    saving: false,
     readOnly: false,
     notice: '',
     draft: null as Record<string, unknown> | null, // null 表示未打开；打开后为完整编辑副本
@@ -111,6 +121,16 @@ export const usePreferences = defineStore('preferences', {
     effective: state => resolveSettings(state.saved),
     preview: state => state.draft === null ? resolveSettings(state.saved) : resolveSettings(state.draft),
     editing: state => state.draft !== null,
+    // 仅在保存后切换草稿所属，取消设置不会影响编辑状态。
+    sharedDraft: state => state.saved.sharedDraft === true,
+    // 缺省高度交给响应式样式决定。
+    composeHeight: state => validHeight(state.saved.composeHeight) ? state.saved.composeHeight : undefined,
+    // 旧版没有命令字段。损坏数据不注册任何快捷键。
+    groups(state): Group[] {
+      const data = state.saved.quickGroups
+      if (data === undefined) return examples()
+      return groupError(data, resolveSettings(state.saved).keyBindings) ? [] : copyGroups(data as Group[])
+    },
   },
   actions: {
     async load(port: PreferencesPort) {
@@ -124,18 +144,40 @@ export const usePreferences = defineStore('preferences', {
       }
       this.ready = true
     },
+    // 单独保存命令库或高度，不让并发操作覆盖更新后的设置。
+    async update(port: PreferencesPort, patch: Layer) {
+      if (this.readOnly) throw new Error('设置只读，不能保存')
+      if (this.saving || this.editing) throw new Error('设置正在编辑或保存，请稍后再试')
+      const value = { ...this.saved, ...patch }
+      const error = settingsError(value)
+      if (error) throw new Error(error)
+      this.saving = true
+      try {
+        await port.save(value)
+        this.saved = value
+      } finally { this.saving = false }
+    },
+    // 写入时使用快照，防止保存期间编辑副本被关闭或替换。
     async save(port: PreferencesPort) {
       if (this.draft === null) return false
       const error = settingsError(this.draft)
       if (error) { this.notice = error; return false }
-      await port.save(this.draft) // 失败会抛出，调用方提示且不关闭窗口
-      this.saved = { ...this.draft }
+      if (this.readOnly || this.saving) return false
+      const snapshot = { ...this.draft }
+      this.saving = true
+      try { await port.save(snapshot) } finally { this.saving = false }
+      this.saved = snapshot
       this.draft = null
       this.notice = ''
       return true
     },
-    open() { if (this.draft === null) this.draft = { ...this.saved } },
-    cancel() { this.draft = null; this.notice = '' },
-    reset() { if (this.draft !== null) this.draft = {} }, // 本页恢复默认：清除全部覆盖项
+    // 保存期间不能创建过期副本。
+    open() { if (!this.saving && this.draft === null) this.draft = { ...this.saved } },
+    // 保存完成前保持模态。
+    cancel() { if (this.saving) return; this.draft = null; this.notice = '' },
+    // 恢复偏好不删除用户创建的命令集合。
+    reset() {
+      if (this.draft !== null) this.draft = 'quickGroups' in this.saved ? { quickGroups: this.saved.quickGroups } : {}
+    },
   },
 })

@@ -2,43 +2,61 @@
 import { computed, ref } from 'vue'
 import { actionTable, actions, type Action } from '../../core/actions'
 import { chordConflicts, defaultChord, formatChord, parseChord } from '../../core/keys'
-import { defaults, rightClickModes, settingsError, usePreferences } from '../../core/settings'
+import { defaults, themes, rightClickModes, settingsError, usePreferences } from '../../core/settings'
 import DialogFrame from '../common/DialogFrame.vue'
 
 const emit = defineEmits<{ save: [] }>()
 const prefs = usePreferences()
+// 只展示支持用户改键的动作。
+const editable = actionTable.filter(def => def.bindings.length)
+// 只修改设置副本，不在预览时切换撰写文档。
+function toggleShared(e: Event) {
+  if (prefs.draft) prefs.draft.sharedDraft = (e.target as HTMLInputElement).checked
+}
 const pages = ['终端', '键盘和鼠标', '快捷键']
-const page = ref(0)
+const props = defineProps<{ initialPage: number }>()
+const page = ref(props.initialPage)
 const recording = ref<Action | null>(null)
 const keyError = ref('')
 
 
+// 保存前校验整个编辑副本。
 const error = computed(() => prefs.draft === null ? '' : settingsError(prefs.draft))
+// 数字字段未填写时展示默认字号。
 const sizeValue = computed(() => typeof prefs.draft?.fontSize === 'number' ? prefs.draft.fontSize : defaults.fontSize)
+// 说明高版本设置不可覆盖。
 const readOnlyNote = computed(() => prefs.readOnly ? '设置来自更新版本的程序，仅读取，保存已禁用。' : '')
+// 读取草稿中的用户键位覆盖。
 const keysOf = computed<Record<string, string>>(() => (prefs.draft?.keyBindings ?? {}) as Record<string, string>)
 
+// 保留无效数值交由校验提示。
 function setSize(e: Event) {
   if (prefs.draft === null) return
   const v = (e.target as HTMLInputElement).valueAsNumber
   if (Number.isNaN(v)) delete prefs.draft.fontSize
   else prefs.draft.fontSize = v
 }
+// 只修改终端主题预览。
 function setTheme(theme: 'night' | 'paper') {
   if (prefs.draft !== null) prefs.draft.theme = theme
 }
+// 更新发送成功后的清空偏好。
 function setClear(e: Event) {
   if (prefs.draft !== null) prefs.draft.clearAfterSend = (e.target as HTMLInputElement).checked
 }
+// 更新选中自动复制偏好。
 function setCopyOnSelect(e: Event) {
   if (prefs.draft !== null) prefs.draft.copyOnSelect = (e.target as HTMLInputElement).checked
 }
+// 切换右键行为。
 function setRightClick(e: Event) {
   if (prefs.draft !== null) prefs.draft.rightClick = (e.target as HTMLSelectElement).value
 }
+// 在编辑副本中更新分隔符。
 function setSeparator(e: Event) {
   if (prefs.draft !== null) prefs.draft.wordSeparator = (e.target as HTMLInputElement).value
 }
+// 恢复默认分隔符。
 function resetSeparator() {
   if (prefs.draft !== null) prefs.draft.wordSeparator = defaults.wordSeparator
 }
@@ -50,6 +68,7 @@ function keyLabel(action: Action): string {
   const chord = raw ? parseChord(raw) : null
   return chord ? formatChord(chord) : '未绑定'
 }
+// 检查冲突后更新快捷键。
 function setKey(action: Action, chord: string) {
   if (prefs.draft === null) return
   keyError.value = ''
@@ -60,12 +79,15 @@ function setKey(action: Action, chord: string) {
   }
   prefs.draft.keyBindings = { ...keysOf.value, [action]: chord }
 }
+// 去掉用户覆盖并清除旧提示。
 function resetKey(action: Action) {
   if (prefs.draft === null) return
+  keyError.value = ''
   const next = { ...keysOf.value }
   delete next[action]
   prefs.draft.keyBindings = next
 }
+// 截获录制按键，组合态不录入。
 function recordKey(e: KeyboardEvent) {
   if (recording.value === null) return
   e.preventDefault()
@@ -86,11 +108,14 @@ function recordKey(e: KeyboardEvent) {
 <template>
   <DialogFrame title="设置" class="settings" @cancel="prefs.cancel()" @keydown.capture="recordKey">
     <div class="settings-body">
-      <nav aria-label="类别">
-        <button v-for="(name, i) in pages" :key="name" :aria-pressed="page === i"
-          @click="page = i; recording = null; keyError = ''">{{ name }}</button>
-      </nav>
+      <div class="categories">类别(C)
+        <nav aria-label="类别">
+          <button v-for="(name, i) in pages" :key="name" :aria-pressed="page === i"
+            @click="page = i; recording = null; keyError = ''"><span>{{ name }}</span></button>
+        </nav>
+      </div>
       <div class="settings-page">
+        <div class="page-title">{{ pages[page] }}</div>
         <template v-if="page === 0">
           <fieldset>
             <legend>终端显示</legend>
@@ -105,10 +130,21 @@ function recordKey(e: KeyboardEvent) {
               <label><input type="radio" name="theme" :checked="prefs.preview.theme === 'paper'" @change="setTheme('paper')">纸面</label>
             </div>
           </fieldset>
+          <fieldset class="sample-group">
+            <legend>预览</legend>
+            <div class="sample" :style="{ background: themes[prefs.preview.theme].background,
+            color: themes[prefs.preview.theme].foreground, fontSize: prefs.preview.fontSize + 'px' }">
+              MITshell　终端预览　0123456789<br>
+              [local]$ <i :style="{ background: themes[prefs.preview.theme].cursor }"></i>
+            </div>
+          </fieldset>
           <fieldset>
             <legend>撰写窗格</legend>
             <label class="row"><input type="checkbox" :checked="prefs.preview.clearAfterSend" @change="setClear">
-              发送成功后清空未改动的草稿</label>
+              全文发送全部成功后清空未改动的草稿</label>
+            <label class="row"><input type="checkbox" :checked="prefs.draft?.sharedDraft === true"
+              @change="toggleShared">本窗口各标签使用共享草稿</label>
+            <small>切换模式保留各自的文档与撤销记录，关闭窗口后丢弃。</small>
           </fieldset>
         </template>
         <template v-else-if="page === 1">
@@ -135,7 +171,7 @@ function recordKey(e: KeyboardEvent) {
         <fieldset v-else>
           <legend>快捷键</legend>
 
-          <div v-for="def in actionTable.filter(d => d.bindings.length)" :key="def.id" class="row keys">
+          <div v-for="def in editable" :key="def.id" class="row keys">
             <span class="label">{{ def.label }}</span>
             <button type="button" class="key" :class="{recording: recording === def.id}"
               @click="recording = def.id; keyError = ''">{{ recording === def.id ? '请按下组合键…' : keyLabel(def.id) }}</button>
@@ -144,14 +180,14 @@ function recordKey(e: KeyboardEvent) {
           </div>
           <small>点击键位后按下组合键，Esc 取消录制。同一作用域内相同键位会提示冲突。</small>
         </fieldset>
+        <div class="warn" role="alert">{{ error || keyError || readOnlyNote || prefs.notice }}</div>
       </div>
+      <footer>
+        <button class="primary" :disabled="!!error || prefs.readOnly || !!recording || prefs.saving" @click="emit('save')">确定</button>
+        <button @click="prefs.cancel()">取消</button>
+        <span class="spacer"></span>
+        <button @click="prefs.reset(); recording = null; keyError = ''">全部恢复默认</button>
+      </footer>
     </div>
-    <div class="warn" role="alert">{{ error || keyError || readOnlyNote || prefs.notice }}</div>
-    <footer>
-      <button @click="prefs.reset(); recording = null; keyError = ''">全部恢复默认</button>
-      <span class="spacer"></span>
-      <button class="primary" :disabled="!!error || prefs.readOnly" @click="emit('save')">确定</button>
-      <button @click="prefs.cancel()">取消</button>
-    </footer>
   </DialogFrame>
 </template>

@@ -1,60 +1,48 @@
 <script setup lang="ts">
 defineProps<{ name: string }>()
+// 16 单位的线性图标共用一套笔画，浏览器按系统 DPI 光栅化。
+const paths: Record<string, string> = {
+  'new-tab': 'M8 13H2a.7.7 0 0 1-.7-.7V3a.7.7 0 0 1 .7-.7h10a.7.7 0 0 1 .7.7v5m0 2v5m-2.5-2.5h5',
+  'add-session': 'M3 3v9m6 1H2a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v5m0 2v5m-2.5-2.5h5',
+  local: 'M2.5 2.5h11v8h-11zM5 13h6m-3-2v2M5 5l1.5 1.5L5 8m3 0h2',
+  keys: 'M2.5 2.5h11q1.5 0 1.5 1.5v8q0 1.5-1.5 1.5h-11Q1 13.5 1 12V4q0-1.5 1.5-1.5zM3.5 5h.7m2.2 0h.7m2.2 0h.7m2.2 0h.4M3.5 7.5h.7m2.2 0h.7m2.2 0h.7m2.2 0h.4M5 10.5h6',
+  mouse: 'M3.5 6a4.5 4.5 0 0 1 9 0v4a4.5 4.5 0 0 1-9 0zM8 2v5M4 7h8',
+  position: 'M2 2v1m0 2v1m0 2v1m0 2v2h2m2 0h1m2 0h1m2 0h1M5 2h3v8H5zM10 10h3v-2h-3z',
+  'new-window': 'M1.5 2.5h13v11h-13zM2 5.5h12M8 7v5m-2.5-2.5h5',
+  sessions: 'M1 12V3q0-.7.7-.7H7L9 4h5v1M1 13l2.2-6.5H15L12.8 13z',
+  'dup-tab': 'M3 11H1V2h10v1M4.5 5h10v9h-10zM7 7.5l2 2L7 11.5m3 0h2',
+  copy: 'M3.5 12H2V2h10v1M5 4.5h9V14H5z',
+  paste: 'M4 13H2V3h3m5 0h2v2M5 1.5h5v3H5zM6 7h8v7H6zM8 9.5h4M8 12h3',
+  terminal: 'M1.5 2.5h13v11h-13zM4.5 5.5L7 8l-2.5 2.5m4 0h3',
+  'split-right': 'M1.5 2.5h13v11h-13zM8 3v10',
+  'split-down': 'M1.5 2.5h13v11h-13zM2 8h12',
+  split: 'M1.5 2.5h13v11h-13zM7 3v10m0-5h7',
+  merge: 'M1.5 2.5h13v11h-13zM4 6l2 2-2 2m8-4-2 2 2 2',
+  fullscreen: 'M2 5V2h3M2 2l4 4m5-4h3v3m0-3-4 4M2 11v3h3m-3 0 4-4m5 4h3v-3m0 3-4-4',
+  settings: 'M7 12H1.5V2.5h11V7M11.5 9a2.5 2.5 0 1 0 .01 0M11.5 8v1m0 5v1M8 11.5h1m5 0h1M9 9l.7.7m3.6 3.6.7.7M9 14l.7-.7m3.6-3.6L14 9',
+  'compose-pane': 'M2 13.5h12M3 11l1-4 6-6 3 3-6 6zM4 7l3 3',
+  'quick-bar': 'M10 14H1.5V2H13v5M4 5h1v1H4zM8 5h1v1H8zM4 9h1v1H4zM8 9h1v1H8zM12 9v5l3-2.5z',
+  command: 'M10 14H1V2h12v5M4 5h6M7 5v6M12 9v5l3-2.5z',
+  submit: 'M1.5 2.5h13v11h-13zM4.5 5.5L7 8l-2.5 2.5m4 0h3',
+  plus: 'M8 4v8M4 8h8',
+  check: 'M3.5 8l3 3 6-6',
+  close: 'M4 4l8 8M4 12l8-8',
+  'close-tab': 'M4 4l8 8M4 12l8-8',
+  quit: 'M8 2H2v12h6M6 8h9m-3-3 3 3-3 3',
+  prev: 'M10 3L5 8l5 5',
+  next: 'M6 3l5 5-5 5',
+  expand: 'M3 6l5 5 5-5',
+  search: 'M12 6.5a5.25 5.25 0 1 1-10.5 0 5.25 5.25 0 1 1 10.5 0M10.5 10.5l4 4',
+  size: 'M2 12V3h11M1 2h2v2H1zM12 2h2v2h-2zM1 11h2v2H1z',
+  about: 'M14.5 8a6.5 6.5 0 1 1-13 0 6.5 6.5 0 1 1 13 0M8 4.5v.5M8 7v4.5',
+}
 </script>
 
 <template>
   <svg class="icon" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor"
+    :stroke-width="['plus', 'check'].includes(name) ? 1.8 : 1.15"
     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-    <g v-if="name === 'new-tab'">
-      <path fill="white" d="M2.5 1.5h7l3 3v10h-10zM9.5 1.5v3h3"/>
-      <path stroke="#138443" stroke-width="2" d="M11 8v6m-3-3h6"/>
-    </g>
-    <g v-else-if="name === 'new-window'">
-      <path fill="white" d="M1.5 2.5h13v11h-13z"/>
-      <path stroke="#2074be" stroke-width="2" d="M2.5 4h11"/>
-      <path stroke="#138443" stroke-width="1.5" d="M8 7v5M5.5 9.5h5"/>
-    </g>
-    <g v-else-if="name === 'copy' || name === 'dup-tab'">
-      <path fill="#fff" d="M1.5 2.5h9v9h-9zM5.5 5.5h9v9h-9z"/>
-      <path v-if="name === 'copy'" stroke="#2074be" d="M7.5 8h5m-5 2h5m-5 2h3"/>
-      <path v-else stroke="#2074be" stroke-width="2" d="M6.5 7h7M2.5 4h7"/>
-    </g>
-    <g v-else-if="name === 'paste'">
-      <path fill="#f6ce74" d="M2.5 2.5h10v11h-10z"/><path fill="#fff" d="M5.5 1.5h4v2h-4zM6.5 6.5h8v8h-8z"/>
-      <path stroke="#2276bc" d="M8.5 9h4m-4 2h3"/>
-    </g>
-    <g v-else-if="name === 'terminal'">
-      <path fill="#375775" stroke="#688395" d="M1.5 2.5h13v10h-13z"/>
-      <path stroke="#fff" d="m4 5 2 2-2 2m4 .5h3"/>
-      <path stroke="#81909d" d="M5 14.5h6"/>
-    </g>
-    <g v-else-if="name === 'split-right' || name === 'split-down' || name === 'merge' || name === 'split'">
-      <path fill="#fff" d="M1.5 2.5h13v11h-13z"/>
-      <path v-if="name === 'split-right' || name === 'split'" fill="#b4dcfa" d="M8 2.5h6.5v11H8z"/>
-      <path v-else-if="name === 'split-down'" fill="#b4dcfa" d="M1.5 8h13v5.5h-13z"/>
-      <path v-else stroke="#1976bc" d="M3.5 8h9m-7-2 2 2-2 2m5-4-2 2 2 2"/>
-    </g>
-    <g v-else-if="name === 'fullscreen'" stroke-width="1.5">
-      <path d="M2 6V2h4m4 0h4v4m0 4v4h-4m-4 0H2v-4"/>
-      <path stroke="#307bbe" d="m5 11 6-6M8 5h3v3"/>
-    </g>
-    <g v-else-if="name === 'settings'">
-      <path stroke-width="1.6" d="M2 3.5h12M2 8h12M2 12.5h12"/>
-      <path stroke="#1476bc" fill="#fff" d="M4 2h3v3H4zM10 6.5h3v3h-3zM5 11h3v3H5z"/>
-    </g>
-    <g v-else-if="name === 'compose-pane'">
-      <path fill="#fff" d="M1.5 2.5h13v11h-13zM1.5 9.5h13"/>
-      <path stroke="#186daf" d="m4 5 1.5 1.5L4 8m3 0h3M4 11.5h5"/>
-    </g>
-    <g v-else-if="name === 'quick-bar'">
-      <path fill="#fff" d="M1.5 3.5h13v9h-13z"/>
-      <path stroke="#056db1" stroke-width="1.6" d="m4.5 6 2 2-2 2m4 0h3"/>
-    </g>
-    <path v-else-if="name === 'submit'" stroke="#24713d" fill="#60ae64" d="M3 6h6V3l5 5-5 5v-3H3z"/>
-    <path v-else-if="name === 'plus'" stroke-width="1.5" d="M8 3v10M3 8h10"/>
-    <path v-else-if="name === 'check'" stroke-width="1.6" d="m3 8 3 3 7-7"/>
-    <path v-else-if="name === 'close-tab' || name === 'close' || name === 'quit'" stroke-width="1.4" d="m4 4 8 8M4 12l8-8"/>
-    <path v-else-if="name === 'down'" fill="currentColor" stroke="none" d="m4 6 4 5 4-5z"/>
-    <g v-else-if="name === 'about'"><circle cx="8" cy="8" r="6" fill="#2675ac"/><path stroke="#fff" stroke-width="1.5" d="M8 5v.2m0 2.3v4"/></g>
+    <path v-if="name === 'drop'" fill="currentColor" stroke="none" d="M2 5h12l-6 6z" />
+    <path v-else :d="paths[name]" />
   </svg>
 </template>

@@ -1,0 +1,92 @@
+/* 使用原桌面控件尺寸。固定分组和搜索位置，中间的命令区独立滚动。 */
+.quick select, .quick input, .command-dialog select {
+  border: 1px solid var(--edge);
+  background: var(--paper);
+  height: var(--button);
+  padding-inline: var(--gap);
+}
+.quick select { width: clamp(84px, 10vw, 145px) }
+.quick input { width: clamp(105px, 14vw, 190px); margin-right: var(--gap) }
+.command-buttons {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin-inline: var(--gap);
+}
+.command-buttons button { flex: none; max-width: 230px }
+.command-buttons span, .command-list span, .compose-title .target {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.compose-title > span:first-child { margin-right: var(--inset) }
+.compose-title button:not(:last-child) { width: auto; padding-inline: 6px }
+.compose-title button:disabled { color: inherit; opacity: .55 }
+.compose-title button:not(:last-child):enabled:hover,
+.compose-title button[aria-pressed=true] { color: var(--text); background: var(--hover); border-color: var(--accent) }
+.compose-title button:not(:last-child):enabled:active { background: var(--press) }
+.command-dialog { width: min(568px, 96vw); height: min(446px, 94dvh) }
+.command-dialog.manager { width: min(740px, 96vw); height: min(490px, 94dvh) }
+.command-body, .manager-left, .command-edit {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  gap: var(--inset);
+}
+.command-body { flex: 1; overflow: auto; padding: 10px 12px }
+.command-row { display: flex; align-items: center; gap: var(--gap); white-space: nowrap }
+.command-row button { background: #e1e1e1; border-color: var(--edge); padding-inline: var(--inset); height: var(--button) }
+.command-row :is(input[type=text], input[type=search], select) { flex: 1; min-width: 0; width: 0 }
+.command-row input[type=color] { width: 42px; padding: 0 2px }
+.manager-grid {
+  display: grid;
+  grid-template-columns: 245px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  flex: 1;
+  min-height: 214px;
+  gap: 12px;
+}
+.command-list, .command-preview, .command-edit textarea {
+  border: 1px solid var(--edge);
+  background: var(--paper);
+  overflow: auto;
+  min-height: 70px;
+}
+.command-list { flex: 1 }
+.command-list button, .command-list label {
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  gap: var(--gap);
+  min-height: var(--item-h);
+  box-sizing: border-box;
+  width: 100%;
+  padding: 2px var(--gap);
+}
+.command-list small:last-child { margin-left: auto }
+.command-list button small:first-child { min-width: 6em; text-align: left }
+.command-list p { margin: var(--inset); color: var(--muted) }
+.command-list label:hover { background: var(--hover) }
+.command-list .picked { background: var(--selected) }
+.command-preview, .command-edit textarea {
+  font: var(--ui-size)/1.45 var(--mono);
+  margin: 0;
+  padding: var(--gap);
+  user-select: text;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.command-preview { height: 25% }
+.command-edit textarea { flex: 1; resize: none }
+.command-edit textarea:focus { outline: 1px solid var(--accent); outline-offset: -1px }
+.command-dialog .warn:empty { display: none }
+@media (max-height: 470px) {
+  .command-body, .command-dialog footer { padding: var(--gap) var(--inset) }
+  .manager-grid { min-height: 198px }
+  .command-edit, .command-body { gap: var(--gap) }
+}

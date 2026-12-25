@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { actionTable, chordConflicts, defaultChord, effectiveTable, formatChord, parseChord, resolveKey, type KeyContext, type Focus } from '../src/core/keys'
+import { actionTable, chordConflicts, defaultChord, effectiveTable, formatChord, menuMnemonic, parseChord, resolveKey, type KeyContext, type Focus } from '../src/core/keys'
 import { defaults, resolveSettings } from '../src/core/settings'
 import { useWorkspace } from '../src/core/workspace'
 
@@ -35,7 +35,7 @@ describe('键位弦与用户键位层', () => {
     expect(defaultChord('split')).toBe('ctrl+shift+d')
     // 标签类动作没有键位，只由工具栏、菜单和标签栏触发
     expect(actionTable.filter(d => !d.bindings.length).map(d => d.id)).toEqual(['new-tab', 'dup-tab', 'close-tab', 'split-down', 'merge', 'new-window',
-      'split-right', 'quick-bar', 'compose-pane', 'about', 'quit'])
+      'split-right', 'quick-bar', 'compose-pane', 'about', 'sessions', 'toolbar', 'address', 'status', 'session-strip', 'mouse', 'keys', 'manage-commands', 'history', 'send-selection', 'send-to', 'quit'])
   })
 })
 
@@ -210,4 +210,55 @@ it('直接切换拆分方向时保留会话、比例、草稿与活动目标', (
   expect(ws.panes).toEqual(['demo-b', 'demo-a'])
   ws.close('demo-a')
   expect(ws.canArrange('down')).toBe(false)
+})
+
+// 覆盖 P2.5 分组场景，特别是非活动格操作及分隔条回收。
+describe('分屏标签归属', () => {
+  // 每例隔离工作区。
+  beforeEach(() => setActivePinia(createPinia()))
+  // 右侧加号和复制都不能重排左侧。
+  it('按锚点插入，切换和关闭只影响本组，合并后可重拆', () => {
+    const ws = useWorkspace()
+    ws.resize(0, 0.25)
+    const c = ws.open(undefined, 'demo-b')
+    ws.drafts[c] = '独立草稿'
+    const d = ws.duplicate('demo-a')
+    expect(ws.panes).toEqual([d, c])
+    expect(ws.weights).toEqual([1.25, 0.75])
+    ws.focus('demo-b')
+    expect(ws.panes).toEqual([d, 'demo-b'])
+    expect(ws.close(d)).toBe(true)
+    expect(ws.active).toBe('demo-b')
+    expect(ws.panes).toEqual(['demo-a', 'demo-b'])
+    ws.close('demo-b')
+    expect(ws.active).toBe(c)
+    expect(ws.drafts[c]).toBe('独立草稿')
+    ws.merge()
+    expect(ws.groups).toHaveLength(1)
+    expect(ws.split('right', 'missing')).toBe(false)
+    expect(ws.split('right', 'demo-a')).toBe(true)
+    expect(ws.panes).toEqual([c, 'demo-a'])
+  })
+  // 中间格移除后，右侧活动标签与隐藏标签一起迁移。
+  it('回收空组后重排索引，不改变其他组草稿或目标', () => {
+    const ws = useWorkspace()
+    const c = ws.open(undefined, 'demo-b')
+    ws.split('down', 'demo-b')
+    const d = ws.duplicate('demo-b')
+    ws.drafts[d] = '保留'
+    ws.close(c)
+    expect(ws.panes).toEqual(['demo-a', d])
+    expect(ws.groups[1].map(/* 读取迁移后的稳定 ID */ s => s.id)).toEqual(['demo-b', d])
+    ws.focus('demo-b')
+    expect(ws.panes).toEqual(['demo-a', 'demo-b'])
+    expect(ws.drafts[d]).toBe('保留')
+  })
+})
+
+// Alt 菜单不能拦截组合键、输入法和弹窗。
+it('仅在普通焦点下解析主菜单助记符', () => {
+  const key: KeyContext = { key: 'v', focus: 'terminal', ctrl: false, alt: true }
+  expect(menuMnemonic(key)).toBe('V')
+  for (const override of [{ ctrl: true }, { composing: true }, { focus: 'dialog' as const }, { key: 'F11' }, { alt: false }])
+    expect(menuMnemonic({ ...key, ...override })).toBeUndefined()
 })

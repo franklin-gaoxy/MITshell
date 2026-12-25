@@ -4,6 +4,8 @@ export type Focus = 'terminal' | 'composer' | 'field' | 'dialog'
 export type Action = 'copy' | 'paste' | 'submit' | 'fullscreen' | 'split' | 'settings'
   | 'new-tab' | 'dup-tab' | 'close-tab' | 'split-down' | 'merge' | 'new-window'
   | 'split-right' | 'quick-bar' | 'compose-pane' | 'about' | 'quit'
+  | 'sessions' | 'toolbar' | 'address' | 'status' | 'session-strip' | 'mouse' | 'keys'
+  | 'manage-commands' | 'history' | 'send-selection' | 'send-to'
 
 // selected：终端有选区才可用；fullscreen-only：仅在纯终端全屏中生效。
 export type Condition = 'selected' | 'fullscreen-only'
@@ -47,6 +49,17 @@ export const actionTable: readonly ActionDef[] = [
   { id: 'quick-bar', label: '快速命令栏', hint: '', bindings: [] },
   { id: 'compose-pane', label: '撰写窗格', hint: '', bindings: [] },
   { id: 'about', label: '关于 MITshell', hint: '', bindings: [] },
+  { id: 'sessions', label: '已打开的会话…', hint: '', bindings: [] },
+  { id: 'toolbar', label: '工具栏', hint: '', bindings: [] },
+  { id: 'address', label: '地址栏', hint: '', bindings: [] },
+  { id: 'status', label: '状态栏', hint: '', bindings: [] },
+  { id: 'session-strip', label: '会话提示栏', hint: '', bindings: [] },
+  { id: 'mouse', label: '键盘和鼠标…', hint: '', bindings: [] },
+  { id: 'keys', label: '快捷键设置…', hint: '', bindings: [] },
+  { id: 'manage-commands', label: '快速命令管理器…', hint: '', bindings: [] },
+  { id: 'history', label: '命令历史…', hint: '', bindings: [] },
+  { id: 'send-selection', label: '发送选区', hint: '', bindings: [] },
+  { id: 'send-to', label: '发送到…', hint: '', bindings: [] },
   { id: 'quit', label: '退出', hint: '', bindings: [] },
 ]
 

@@ -4,11 +4,11 @@
 
 ```text
 App.vue → components · xterm.js / CodeMirror / Pinia 工作区
-    ↓  composables/useShell 与 useMenus
+    ↓  composables/useShell、useMenus、useCommands
     ↓  交互意图
 core/keys.ts    core/settings.ts    core/workspace.ts
     ↓
-core/send.ts  →  Transport.send(Input)  →  Receipt
+core/delivery.ts → core/send.ts →  Transport.send(Input)  →  Receipt
                      ├─ Web 回显，测试与浏览器开发
                      └─ adapters/host.ts → Wails Bridge → Go session.Transport → Echo
 ```
@@ -30,8 +30,10 @@ core/send.ts  →  Transport.send(Input)  →  Receipt
 
 ## 对象寿命与所有权
 
+- 每个窗口一个 useCommands，维护一次性选择与内存历史。ComposePane 保留每个会话及共享文档的 EditorState，快照中的原文、选区与目标在确认期间固定。只有保存的命令定义与界面偏好进入 PreferencesPort。createDelivery 包装统一队列，在发出与接收时检查存活，逐目标回显。
+
 - profileId 是保存的连接配置。另存仅复制非敏感配置和用户明确允许的引用。sessionId 是一次独立运行的会话。复制当前会话打开新 Shell，独立光标、日志、转码器、草稿与滚动记录。
-- windowId 表示系统顶层窗口，paneId 表示分屏区域。每个区域有一组标签和活动标签。每个终端只由一个区域持有。移动标签迁移所属关系，不重新连接。焦点从编辑器切到菜单时保留最近的终端目标。
+- windowId 表示系统顶层窗口，paneId 表示分屏区域。每个区域有一组标签和活动标签。每个终端只由一个区域持有。移动标签迁移所属关系，不重新连接。焦点从编辑器切到菜单时保留最近的终端目标。P2.5 用 Session.pane 表示窗格位置，groups 派生组内标签，panes 保存各格的可见会话 ID。位置仅用于布局。SplitPane 按运行会话 ID 保留外层节点，TerminalTabs 可随显示状态切换，TerminalView 仅在关闭会话或窗口时释放。
 - 每个连接代次有独立标识。断线或关闭后，停止接收新输入，取消未确认请求，清理监听、计时器、流、文件和终端；旧代次到达的输出直接丢弃。共享连接仅最后一个通道关闭时释放。
 - 全屏只是展示状态。层级按窗口 → 拆分树 → 窗格 → 标签 → 运行会话组织，不能用布尔 split 长期代替布局树。持久化仅保存布局和配置引用，启动后不得自动重放命令。
 

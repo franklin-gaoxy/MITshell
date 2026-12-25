@@ -1,74 +1,134 @@
 <script setup lang="ts">
-import { onMounted, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { EditorView, keymap } from '@codemirror/view'
 import { EditorState } from '@codemirror/state'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { useWorkspace, type Id } from '../../core/workspace'
+import { usePreferences } from '../../core/settings'
+import type { Action } from '../../core/actions'
 import Icon from '../common/Icon.vue'
 
-defineProps<{ hint: string }>()
-const emit = defineEmits<{ submit: []; close: [] }>()
+defineProps<{ hint: string; privateMode: boolean }>()
+const emit = defineEmits<{ run: [action: Action]; height: [value: number]; privacy: [] }>()
 const ws = useWorkspace()
+const prefs = usePreferences()
+let editor: EditorView | undefined
 const mount = ref<HTMLElement>()
 const height = ref<number>()
+const selected = ref(false)
 const states = new Map<Id, EditorState>()
-let editor: EditorView | undefined
-// 监听器绑定对应草稿的所有者，不从异步回调读取当前目标。
+const shared = '@window'
+// 共享文档与每个会话的文档分开，目标始终使用 ws.active。
+const owner = computed(() => prefs.sharedDraft ? shared : ws.active)
+// 拖动时只预览，松开后才持久化。
+const paneHeight = computed(() => height.value ?? prefs.composeHeight)
+// 字符、选区和撤销栈均按文档所有者隔离。
 function stateFor(id: Id) {
   return states.get(id) ?? EditorState.create({
-    doc: ws.drafts[id],
+    doc: id === shared ? ws.sharedText : ws.drafts[id],
     extensions: [
       history(), keymap.of([...defaultKeymap, ...historyKeymap]), EditorView.lineWrapping,
       EditorView.contentAttributes.of({ 'aria-label': '撰写命令' }),
+      // 不将延迟的编辑写回新会话。
       EditorView.updateListener.of(update => {
-        if (update.docChanged && id in ws.drafts) ws.drafts[id] = update.state.doc.toString()
+        selected.value = !update.state.selection.main.empty
+        if (!update.docChanged) return
+        if (id === shared) ws.sharedText = update.state.doc.toString()
+        else if (id in ws.drafts) ws.drafts[id] = update.state.doc.toString()
       }),
     ],
   })
 }
-watch(() => ws.active, (id, old) => {
+// 切换文档前保存旧状态。共享模式下切换终端无需重建编辑状态。
+watch(owner, (id, old) => {
   if (!editor) return
-  if (old in ws.drafts) states.set(old, editor.state)
+  if (old === shared || old in ws.drafts) states.set(old, editor.state)
   editor.setState(stateFor(id))
+  selected.value = !editor.state.selection.main.empty
 }, { flush: 'sync' })
-watch(() => ws.sessions.map(s => s.id), ids => {
-  for (const id of states.keys()) if (!ids.includes(id)) states.delete(id)
+// 关闭会话时释放独立编辑历史。
+watch(/* 跟踪存活集合 */ () => ws.sessions.map(/* 提取 ID */ s => s.id), ids => {
+  for (const id of states.keys()) if (id !== shared && !ids.includes(id)) states.delete(id)
 })
-onMounted(() => { editor = new EditorView({ state: stateFor(ws.active), parent: mount.value }) })
+// 只在挂载时创建编辑器。
+onMounted(() => { editor = new EditorView({ state: stateFor(owner.value), parent: mount.value }) })
+// 窗口销毁时释放。
 onBeforeUnmount(() => editor?.destroy())
+
+// 用不可变文档引用判断是否被编辑过，选区发送始终保留原文。
+function snapshot() {
+  if (!editor || editor.composing) return
+  const { doc, selection } = editor.state
+  const key = owner.value
+  const session = ws.active
+  const { from, to } = selection.main
+  return {
+    text: doc.toString(), selection: doc.sliceString(from, to),
+    // 成功后仅清空未切换、未修改的原文档，可通过撤销恢复。
+    clear() {
+      if (editor && ws.active === session && owner.value === key && editor.state.doc === doc && !editor.composing)
+        editor.dispatch({ changes: { from: 0, to: doc.length } })
+    },
+  }
+}
+// 填入只编辑当前光标或选区，绝不写入终端。
+function insert(text: string) {
+  if (!editor) return
+  editor.dispatch(editor.state.replaceSelection(text), { scrollIntoView: true })
+  editor.focus()
+}
 defineExpose({
+  snapshot, insert, selected,
+  // 恢复编辑焦点。
   focus: () => editor?.focus(),
+  // 保存全屏前的焦点。
   focused: () => !!editor?.hasFocus,
+  // 组合期间不触发业务快捷键。
   composing: () => !!editor?.composing,
-  clear() {
-    if (editor) editor.dispatch({ changes: { from: 0, to: editor.state.doc.length } })
-  },
 })
 
 let origin = 0
+// 捕获拖动起点。
 function start(e: PointerEvent) {
+  if (e.button !== 0) return
   const bar = e.currentTarget as HTMLElement
   bar.setPointerCapture(e.pointerId)
   origin = e.clientY + bar.parentElement!.offsetHeight
 }
+// 限制撰写高度，保留终端空间。
 function resize(e: PointerEvent) {
   if ((e.currentTarget as HTMLElement).hasPointerCapture(e.pointerId))
-    height.value = Math.max(48, Math.min(window.innerHeight * 0.4, origin - e.clientY))
+    height.value = Math.round(Math.max(60, Math.min(4096, window.innerHeight * 0.4, origin - e.clientY)))
+}
+// 保存成功后由偏好接管高度，失败恢复原值。
+function finish() {
+  if (height.value !== undefined && height.value !== prefs.composeHeight) emit('height', height.value)
+  height.value = undefined
 }
 </script>
 
 <template>
-  <section class="compose" aria-label="撰写窗格" :style="{ height: height && height + 'px' }">
-    <div class="grip" role="separator" @pointerdown.prevent="start" @pointermove="resize" />
-    <div class="compose-title">
-      <span>撰写窗格</span>
-      <span class="spacer"></span>
-      <span class="target" :title="ws.name(ws.active)">发送至　[{{ ws.indexOf(ws.active) + 1 }}] {{ ws.name(ws.active) }}</span>
-      <button :title="'发送撰写内容　' + hint" :disabled="!ws.drafts[ws.active]" @mousedown.prevent @click="emit('submit')">
-        <Icon name="submit" />发送
+  <section class="compose" aria-label="撰写窗格" :style="{ height: paneHeight && paneHeight + 'px' }">
+    <div class="grip" role="separator" @pointerdown.prevent="start" @pointermove="resize"
+      @pointerup="finish" @pointercancel="height = undefined" />
+    <div class="compose-title" @mousedown.prevent>
+      <span>撰写{{ prefs.sharedDraft ? '（共享）' : '' }}</span>
+      <button :disabled="!selected" @click="emit('run', 'send-selection')">发送选区</button>
+      <button :disabled="!ws.draftText" @click="emit('run', 'send-to')">发送到…</button>
+      <button @click="emit('run', 'history')">历史</button>
+      <button :aria-pressed="privateMode" title="本窗口暂停记录命令历史" @click="emit('privacy')">
+        {{ privateMode ? '已暂停记录' : '不记历史' }}
       </button>
-      <button title="隐藏撰写窗格" @mousedown.prevent @click="emit('close')"><Icon name="close" /></button>
+      <span class="spacer"></span>
+      <span class="target" :title="'local://' + ws.active">发送至　{{ ws.name(ws.active) }}　(local://{{ ws.active }})</span>
+      <button title="隐藏撰写窗格" @click="emit('run', 'compose-pane')"><Icon name="close" /></button>
     </div>
-    <div class="editor" ref="mount"></div>
+    <div class="compose-body">
+      <div class="compose-tools">
+        <button :title="'发送全文　' + hint" aria-label="发送全文" :disabled="!ws.draftText"
+          @mousedown.prevent @click="emit('run', 'submit')"><Icon name="submit" /></button>
+      </div>
+      <div class="editor" ref="mount"></div>
+    </div>
   </section>
 </template>

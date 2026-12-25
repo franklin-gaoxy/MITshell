@@ -10,6 +10,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ select: [action: Action] }>()
 const root = ref<HTMLElement>()
+// 弹出后根据实际菜单宽高向视口内收边。
 watchPostEffect(() => {
   const el = root.value
   if (!el) return
@@ -18,6 +19,7 @@ watchPostEffect(() => {
   el.style.left = Math.max(0, Math.min(x, innerWidth - el.offsetWidth)) + 'px'
   el.style.top = Math.max(0, Math.min(y, innerHeight - el.offsetHeight)) + 'px'
 })
+// 上下键跳过禁用项与分隔线。
 function navigate(e: KeyboardEvent) {
   const options = [...root.value!.querySelectorAll('button:enabled')] as HTMLButtonElement[]
   if (!options.length) return
@@ -33,7 +35,7 @@ defineExpose({ navigate })
     <template v-for="(action, i) in items" :key="i">
       <hr v-if="!action" />
       <button v-else role="menuitem" :disabled="disabled(action)" @click="emit('select', action)">
-        <Icon :name="pressed(action) ? 'check' : action" />
+        <i :class="{ checked: pressed(action) }"><Icon :name="pressed(action) ? 'check' : action" /></i>
         {{ actions[action].label }}
         <span>{{ hint(action) }}</span>
       </button>

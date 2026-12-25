@@ -6,107 +6,216 @@ body {
   font: var(--ui-size) var(--ui-font);
   user-select: none;
 }
-main, .center { display: flex; flex-direction: column }
+main, .pane { display: flex; flex-direction: column }
 main { height: 100dvh }
 main > *, header > *, .tabbar, .compose > * { box-sizing: border-box; flex: none }
-.workspace, .center, .panes, .terminal-pane { flex: 1 1 0; min-width: 0; min-height: 0 }
-.workspace, .panes { display: flex }
-.menubar, .strip, .tabbar, .tabs, .tab, .compose-title, .statusbar {
+.workspace, .panes, .pane, .terminal-pane { flex: 1 1 0; min-width: 0; min-height: 0 }
+.workspace, .panes, .compose-body { display: flex }
+.menubar, .strip, .tabbar, .tabs, .tab, .compose-title, .statusbar, .statusbar span:not(.status-text) {
   display: flex;
   align-items: center;
   white-space: nowrap;
 }
-.menubar { height: var(--menu-h); padding-left: var(--gap) }
-.menubar img { margin-right: var(--gap) }
-.menubar button { height: 100%; padding: 0 var(--inset) }
-.strip { padding: 0 var(--gap); gap: 1px; border-bottom: 1px solid var(--line) }
-.strip::before {
-  content: "";
-  width: 2px;
-  flex: none;
-  height: 15px;
-  margin-right: var(--gap);
-  border-left: 1px dotted var(--edge);
-  border-right: 1px dotted var(--edge);
-}
-.toolbar { height: var(--tools-h); border-top: 1px solid var(--line); overflow-x: auto; scrollbar-width: none }
-.toolbar button, .tabbar > button { flex: none; width: var(--button); height: var(--button); color: #43515d }
-.address { height: var(--address-h); position: relative }
-.address .icon { position: absolute; left: 18px; pointer-events: none }
-.address select {
-  flex: 1;
-  min-width: 0;
-  height: 21px;
-  padding: 0 0 0 22px;
-  background: var(--paper);
-  border: 1px solid var(--edge);
-  text-overflow: ellipsis;
-}
-.address select:hover { border-color: var(--accent) }
-
-.tabbar { height: var(--tabs-h); background: #e6e6e6 }
-.tabs { min-width: 0; overflow-x: auto; scrollbar-width: none; height: 100% }
-.tab { flex: none; height: 100%; border-right: 1px solid #ccc; padding: 0 3px 0 0 }
-.tab:hover { background: var(--paper) }
-.tab.current { color: white; background: var(--tab-active) }
-.tab .tab-title { padding: 0 6px; height: 100%; gap: 5px }
-.tab .tab-title:enabled:is(:hover,:active) { background: transparent; border-color: transparent }
-.tab-title span, .target, .status-text { overflow: hidden; text-overflow: ellipsis }
-.tab-title span { max-width: min(168px, 32vw) }
-.tab-close { width: 18px; height: 18px }
-.tab-close .icon { width: 13px; height: 13px }
-.tab-close:enabled:hover, .caption button:hover { color: white; background: #c42b1c; border-color: transparent }
-
-.panes { background: var(--terminal-bg); overflow: hidden }
-.panes.down { flex-direction: column }
-.terminal-pane { padding: 3px 2px 1px 4px; position: relative; overflow: hidden }
-.multiple .terminal-pane.active::after {
+.menubar { height: var(--menu-h); padding-left: 10px }
+.menubar button { height: 100%; padding: 0 5.6px }
+.menubar button[aria-expanded=true], .menubar button:enabled:hover { background: #e0e0e0; border-color: #dadada }
+.strip { padding: 0 var(--gap) }
+header { position: relative }
+header::before {
   content: "";
   position: absolute;
-  inset: 0;
+  left: 3px;
+  inset-block: 3px;
+  border-left: 1px dotted var(--edge);
   pointer-events: none;
-  border: 1px solid var(--accent);
 }
-.term { height: 100%; width: 100% }
-.divider, .grip { background: var(--line); touch-action: none; cursor: row-resize }
+header .strip { padding: 0 3px 0 10px }
+.toolbar { height: var(--tools-h); overflow-x: auto; scrollbar-width: none }
+.toolbar button, .session-strip button, .tabbar > button { flex: none; width: var(--button); height: var(--button); color: var(--ink) }
+.toolbar .separator { height: calc(var(--button) - 4px); background: #858585; margin-inline: 6px }
+.toolbar .tool-arrow { width: 12px; margin-left: -2px }
+.toolbar .tool-arrow .icon { width: 10px }
+.toolbar button[aria-pressed=true]:not(:hover) { background: #dbeaf5; border-color: #afcce1 }
+.toolbar button:disabled { color: var(--edge) }
+.toolbar button:disabled .icon { opacity: .9 }
+.address { height: var(--address-h) }
+.address-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 100%;
+  background: var(--paper);
+}
+.address .icon { position: absolute; left: var(--gap); pointer-events: none; color: var(--muted) }
+.address .icon:last-child { left: auto; right: 5px; width: 12px; color: #414141 }
+.address select {
+  appearance: none;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0 24px;
+  background: transparent;
+  color: var(--subtle);
+  border: 1px solid transparent;
+  text-overflow: ellipsis;
+}
+.address select:hover { border-color: var(--highlight) }
+.address option { color: var(--text) }
+.session-strip { height: var(--strip-h); color: var(--subtle); overflow: hidden }
+.session-strip span { overflow: hidden; text-overflow: ellipsis }
+.address.compact { margin-bottom: var(--gap) }
+
+.panes { background: var(--face); overflow: hidden }
+.panes.down { flex-direction: column; overflow-y: auto }
+.right.multiple .pane { min-width: min(120px, 23vw) }
+.down.multiple .pane { min-height: 64px }
+.full .down.multiple .pane { min-height: 0 }
+.pane { container-type: inline-size; overflow: hidden; --selection: var(--tab-passive) }
+.pane.active { --selection: var(--tab-active) }
+main:has(.compose:focus-within, dialog[open]) .pane, body:has(.dropdown) .pane { --selection: var(--tab-passive) }
+.tabbar { height: var(--tabs-h); border-bottom: 2px solid var(--selection); overflow: hidden }
+.tabs { min-width: 0; overflow-x: auto; scrollbar-width: none; height: 100%; overscroll-behavior-x: contain }
+.tab {
+  flex: none;
+  box-sizing: border-box;
+  height: 100%;
+  width: min(var(--tab-width), max(78px, 100cqw - 82px));
+  padding-right: 4px;
+  border: 1px solid var(--line);
+  border-bottom: none;
+  background: var(--paper);
+}
+.tab:hover { background: var(--hover) }
+.tab.current { background: var(--tab-passive); border-color: transparent }
+.active .tab.current { color: white; background: var(--selection); font-weight: 600 }
+.tab .tab-title { justify-content: flex-start; flex: 1; min-width: 0; padding: 0 5px 0 9px; height: 100% }
+.tab .tab-title:enabled:is(:hover,:active) { background: transparent; border-color: transparent }
+.local-dot { width: 8px; height: 8px; background: var(--local-dot); border-radius: 50%; flex: none; margin-right: 3px }
+.tab-title span, .target, .status-text { overflow: hidden; text-overflow: ellipsis }
+.tab-close { width: 18px; height: 18px; color: var(--muted) }
+.tab-close .icon, .tabbar .step .icon, .tab-picker .icon { width: 12px; height: 12px }
+.tab-close:enabled:hover, .caption button:hover, .compose-title button:hover {
+  color: white; background: var(--danger); border-color: transparent;
+}
+.tabbar .step { width: 16px }
+.tab-picker { position: relative; flex: none; width: 20px; height: 100%; display: grid; place-items: center }
+.tab-picker select { position: absolute; inset: 0; width: 100%; opacity: 0 }
+.tab-picker:is(:hover,:focus-within) { background: var(--hover); outline: 1px solid var(--highlight); outline-offset: -1px }
+@container (width < 220px) {
+  .tabbar .step { display: none }
+  .tab { width: max(70px, 100cqw - 44px) }
+}
+@container (width < 116px) {
+  .tabs { display: none }
+  .tabbar .spacer { flex: 0 }
+}
+.terminal-pane { background: var(--terminal-bg); padding: 0 0 0 4px; position: relative; overflow: hidden }
+.multiple .terminal-pane { border: 1px solid var(--selection); border-top: none }
+.term { height: 100%; width: 100%; overflow: hidden }
+.term .xterm { padding: 4px 4px 4px 0; box-sizing: border-box; height: 100% }
+/* FitAddon 读取四边内距计算整行整列；仅让实际滚动轨道贴齐右边。 */
+.term .xterm .xterm-scrollable-element { margin-right: -4px }
+.scroll-buttons {
+  position: absolute;
+  inset: 0 0 0 auto;
+  z-index: 3;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.scroll-buttons button {
+  width: var(--scroll-width);
+  height: var(--scroll-width);
+  background: var(--face);
+  color: var(--muted);
+  pointer-events: auto;
+}
+.scroll-buttons button:hover { background: #dadada; border-color: transparent }
+.scroll-buttons button:active { background: var(--muted); color: white }
+.scroll-buttons .icon { width: 11px; stroke-width: 2 }
+.scroll-buttons button:first-child .icon { transform: rotate(180deg) }
+.terminal-pane.history::after {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: var(--scroll-width);
+  background: var(--face);
+}
+.term .xterm .xterm-scrollable-element > .scrollbar.vertical {
+  background: var(--face);
+  pointer-events: auto;
+  opacity: 1;
+  transition: none;
+  z-index: 2;
+}
+.term .xterm .xterm-scrollable-element > .scrollbar.vertical > .slider { background-color: #ccc }
+.term .xterm .xterm-scrollable-element > .scrollbar.vertical > .slider:hover { background-color: #a6a6a6 }
+.term .xterm .xterm-scrollable-element > .scrollbar.vertical > .slider.active { background-color: #777 }
+.full .terminal-pane::after { content: none }
+.full .term .xterm .xterm-scrollable-element > .scrollbar.vertical.invisible { opacity: 0; pointer-events: none }
+.full .term .xterm { padding: 0 }
+.full .term .xterm .xterm-scrollable-element { margin-right: 0 }
+.divider, .grip { background: var(--face); touch-action: none; cursor: row-resize }
 .divider { flex: 0 0 var(--divider) }
 .right .divider { cursor: col-resize }
 .divider:hover, .divider:active, .grip:hover, .grip:active { background: var(--accent) }
-.full .terminal-pane { padding: 2px }
-.full .multiple .terminal-pane.active::after { border-color: transparent }
+.full .terminal-pane { padding: 2px; border: none }
+.full .divider { background: var(--edge) }
+.full .divider:hover { background: var(--accent) }
 
-.quick { height: var(--quick-h); padding-left: var(--gap); overflow-x: auto; scrollbar-width: none }
-.quick > .icon { margin: 0 2px }
-.quick button { padding-inline: var(--inset); height: calc(var(--button) - 2px); font-family: var(--mono) }
+.quick { height: var(--quick-h); overflow-x: auto; scrollbar-width: none }
+.quick > .icon { margin: 0 3px 0 2px }
+.quick button { padding-inline: var(--gap); height: var(--button) }
+.quick .icon { color: #383e46 }
 .compose {
   height: var(--compose-h);
-  min-height: 48px;
-  max-height: min(40dvh, max(48px, 100dvh - 242px));
+  min-height: 60px;
+  max-height: min(40dvh, max(60px, 100dvh - 255px));
   display: flex;
   flex-direction: column;
 }
-.grip { height: 4px }
+.grip { height: var(--divider) }
 .compose-title {
-  height: 21px;
-  padding-left: var(--inset);
-  background: #e6e9ed;
-  border-bottom: 1px solid var(--line);
+  height: var(--button);
+  padding-left: var(--gap);
+  background: var(--tab-passive);
+  color: #131619;
 }
-.compose-title .target { margin-right: var(--inset); max-width: 46vw }
-.compose-title button { height: 100%; padding: 0 var(--gap) }
-.editor { min-height: 0; flex: 1; background: var(--paper); user-select: text }
+.compose:focus-within .compose-title { background: var(--tab-active); color: white }
+.compose-title .target { margin-right: var(--inset); max-width: 60vw }
+.compose-title button { height: 100%; width: var(--button) }
+.compose-title .icon { width: 12px }
+.compose-body { min-height: 0; flex: 1 }
+.compose-tools { width: var(--tabs-h); text-align: center; padding-top: var(--gap) }
+.compose-tools button { width: var(--button); height: var(--button) }
+.editor { min-height: 0; min-width: 0; flex: 1; background: var(--paper); user-select: text }
 .editor .cm-editor { height: 100%; font: 13px var(--mono) }
-.editor .cm-editor.cm-focused { outline: 1px solid var(--accent); outline-offset: -1px }
+.editor .cm-editor.cm-focused { outline: none }
 .editor .cm-scroller { overflow: auto; font-family: inherit }
-.editor .cm-content { padding: 2px 0; caret-color: var(--text) }
-.statusbar { border-top: 1px solid var(--line); height: var(--status-h); padding-right: var(--gap) }
-.statusbar span { padding-inline: var(--inset) }
-.statusbar span + span { border-left: 1px solid var(--line) }
-.status-text { flex: 1 }
-@media (max-height: 540px) {
-  :root { --compose-h: 54px }
+.editor .cm-content { padding: 3px 0; caret-color: var(--text) }
+.statusbar { height: var(--status-h); font-size: var(--status-size); font-variant-numeric: tabular-nums }
+.statusbar span { padding-inline: 12px; gap: 2px }
+.statusbar .icon { width: 13px; color: var(--muted) }
+.statusbar .status-text { flex: 1; min-width: 0; padding-left: 5px }
+.statusbar button { height: 100%; padding-inline: 10px; margin-right: 12px }
+.statusbar button .icon { width: 10px; transform: rotate(180deg) }
+.statusbar .lock { padding-inline: 6px; color: var(--disabled) }
+.statusbar .lit { color: var(--text); font-weight: 600 }
+.toast { position: fixed; bottom: var(--gap); right: var(--gap); max-width: 85vw; background: var(--face); padding: var(--inset); border: 1px solid var(--edge); z-index: 5 }
+.toast button { margin-left: var(--inset); color: var(--accent) }
+@media (max-height: 570px) {
+  .session-strip { height: 24px }
+  .session-strip button { height: 22px }
+  .menubar { height: 24px }
+}
+@media (max-width: 850px) {
+  .statusbar span { padding-inline: var(--gap) }
+  .toolbar .separator { margin-inline: 3px }
 }
 @media (max-width: 580px) {
   .menubar button { padding-inline: 3px }
-  .statusbar span:nth-last-child(-n+2) { display: none }
+  .statusbar span.detail:not(.status-text) { display: none }
 }

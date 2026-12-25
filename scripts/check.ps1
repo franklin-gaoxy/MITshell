@@ -21,7 +21,30 @@ try {
     Invoke-MITshellStep npm.cmd @('--prefix','frontend','test')
     if ($Mode -eq 'Build') {
       Invoke-MITshellStep npm.cmd @('--prefix','frontend','run','build')
-      Invoke-MITshellStep go.exe @('build','-tags','desktop,production','-ldflags','-H windowsgui','-o','build/MITshell.exe','.')
+      # Embed Wails and Win32 icon groups only in the GUI.
+      Invoke-MITshellStep node.exe @('scripts/icon.mjs')
+      $rc = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\rc.exe" |
+        Sort-Object FullName | Select-Object -Last 1
+      if (-not $rc) { throw 'Windows SDK rc.exe is required for the application icon.' }
+      $machine = @{amd64='x64'; '386'='x86'; arm64='arm64'}[(go.exe env GOARCH)]
+      if (-not $machine) { throw 'Unsupported Windows architecture.' }
+      $resource = 'mitshell_icon_' + [guid]::NewGuid().ToString('N') + '.syso'
+      try {
+        Invoke-MITshellStep $rc.FullName @('/nologo','/fo','build/logo.res','scripts/icon.rc')
+        Invoke-MITshellStep "$env:windir\Microsoft.NET\Framework64\v4.0.30319\cvtres.exe" @('/nologo',"/machine:$machine","/out:$resource",'build/logo.res')
+        # cvtres marks the compiler version as an absolute symbol. Go accepts
+        # @feat.00 but expects compiler metadata like @comp.id in IMAGE_SYM_DEBUG.
+        $object = [IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $resource).Path)
+        $symbols = [BitConverter]::ToUInt32($object, 8)
+        if ([Text.Encoding]::ASCII.GetString($object, $symbols, 8) -eq '@comp.id' -and
+            [BitConverter]::ToInt16($object, $symbols + 12) -eq -1) {
+          $object[$symbols + 12] = 0xfe
+          [IO.File]::WriteAllBytes((Resolve-Path -LiteralPath $resource).Path, $object)
+        }
+        Invoke-MITshellStep go.exe @('build','-tags','desktop,production','-ldflags','-H windowsgui','-o','build/MITshell.exe','.')
+      } finally {
+        if (Test-Path -LiteralPath $resource) { Remove-Item -LiteralPath $resource }
+      }
     } else {
       Invoke-MITshellStep npm.cmd @('--prefix','frontend','run','check')
     }

@@ -81,13 +81,23 @@ export const defaultChord = (action: Action): string => {
 // 输入法组合态与弹窗一律透传；未命中的修饰组合不拦截。
 export function resolveKey(e: KeyContext, table: readonly ActionDef[] = actionTable): Action | undefined {
   if (e.composing || e.focus === 'dialog' || e.alt || e.meta) return
-  const key = e.key.toLowerCase()
-  const shift = !!e.shift
   for (const def of table) for (const b of def.bindings) {
     if (b.scopes && !b.scopes.includes(e.focus)) continue
-    if (key !== b.key || e.ctrl !== b.ctrl || shift !== b.shift) continue
+    if (!matchesChord(e, b)) continue
     if (b.when === 'selected' && !e.selected) continue
     if (b.when === 'fullscreen-only' && !e.fullscreen) continue
     return def.id
   }
+}
+
+// 主菜单助记符仅匹配 Alt + 单个英文字母，具体标题由可见菜单决定。
+export function menuMnemonic(e: KeyContext): string | undefined {
+  if (e.composing || e.focus === 'dialog' || !e.alt || e.ctrl || e.meta || e.shift || !/^[a-z]$/i.test(e.key)) return
+  return e.key.toUpperCase()
+}
+
+// 静态动作与用户快速命令使用相同的键位匹配规则。
+export function matchesChord(e: KeyContext, b: Chord) {
+  return !e.composing && e.focus !== 'dialog' && !e.alt && !e.meta &&
+    e.key.toLowerCase() === b.key && e.ctrl === b.ctrl && !!e.shift === b.shift
 }

@@ -161,3 +161,9 @@ describe('键位层的加载与保存校验', () => {
     expect(p.effective.keyBindings).toEqual({ split:'ctrl+shift+k', paste:'' })
   })
 })
+
+// 视觉精修只改变缺省字号，旧版保存过的字号必须原样保留。
+it('无设置采用 16px，已有字号与主题优先', () => {
+  expect(resolveSettings({}).fontSize).toBe(16)
+  expect(resolveSettings({ fontSize: 15, theme: 'paper' })).toMatchObject({ fontSize: 15, theme: 'paper' })
+})

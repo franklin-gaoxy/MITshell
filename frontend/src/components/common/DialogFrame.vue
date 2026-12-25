@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
-import logo from '../../assets/logo.svg'
+import logo from '../../../../logo.svg'
 import Icon from './Icon.vue'
 defineProps<{ title: string }>()
 const emit = defineEmits<{ cancel: [] }>()
 const root = ref<HTMLDialogElement>()
 
+// 对话框内循环焦点，包含命令内容编辑框。
 function trapTab(e: KeyboardEvent) {
   if (e.key !== 'Tab' || !root.value) return
-  const items = [...root.value.querySelectorAll<HTMLElement>('button:enabled, input:enabled, select:enabled')]
+  const items = [...root.value.querySelectorAll<HTMLElement>('button:enabled, input:enabled, select:enabled, textarea:enabled')]
     .filter(el => el.getClientRects().length)
   const first = items[0], last = items[items.length - 1]
   if (document.activeElement !== (e.shiftKey ? first : last)) return

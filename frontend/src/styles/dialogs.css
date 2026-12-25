@@ -4,51 +4,94 @@ dialog {
   max-width: 96vw;
   max-height: 94dvh;
   border: 1px solid var(--edge);
-  box-shadow: 0 4px 14px #0003;
+  box-shadow: 0 3px 14px #0004;
+  box-sizing: border-box;
   background: var(--face);
   color: var(--text);
 }
 dialog[open] { display: flex; flex-direction: column }
-dialog::backdrop { background: #0002 }
+dialog::backdrop { background: transparent }
 .caption, dialog footer, .settings .row { display: flex; align-items: center; gap: var(--inset) }
-.caption { flex: none; height: 30px; padding-left: var(--inset); background: var(--paper) }
-.caption button { width: 40px; height: 100% }
+.caption { flex: none; height: 31px; padding-left: var(--inset); background: var(--paper) }
+.caption button { width: 46px; height: 100% }
 dialog footer { padding: 10px 12px; justify-content: flex-end; border-top: 1px solid var(--line) }
 dialog footer button, .row button {
   min-width: 74px;
-  height: var(--button);
+  height: 27px;
   padding: 0 var(--inset);
   border-color: var(--edge);
-  background: #e4e4e4;
+  background: #e1e1e1;
 }
 dialog .primary { border: 2px solid var(--accent) }
 .message { padding: 16px; line-height: 1.7; white-space: pre-wrap; overflow: auto; overflow-wrap: anywhere }
 .message pre { white-space: pre-wrap; user-select: text; background: var(--paper); border: 1px solid var(--line); padding: var(--inset) }
-dialog.settings { width: min(612px, 96vw); height: min(404px, 94dvh) }
-.settings-body { display: flex; flex: 1; min-height: 0; padding: 12px 12px 0; gap: 12px }
-.settings-body nav {
-  flex: 0 0 112px;
+dialog.settings { width: min(796px, 96vw); height: min(490px, 94dvh) }
+.settings-body { display: flex; flex: 1; min-height: 0; padding: 8px 12px; gap: 10px }
+.categories { flex: 0 0 clamp(128px, 18vw, 172px); display: flex; flex-direction: column; gap: 6px }
+.categories nav {
+  flex: 1;
   background: var(--paper);
   border: 1px solid var(--edge);
-  padding: 3px;
+  padding: var(--gap);
   overflow: auto;
 }
-.settings-body nav button { justify-content: flex-start; width: 100%; height: var(--button); padding-left: var(--inset) }
-.settings-page { flex: 1; overflow: auto; min-width: 0 }
-.settings fieldset { margin: 0 0 10px; padding: 6px 12px 12px; border: 1px solid #c5c5c5 }
+.categories button {
+  display: flex;
+  justify-content: flex-start;
+  position: relative;
+  gap: 0;
+  width: 100%;
+  height: var(--item-h);
+  border: 0;
+}
+.categories button::before { content: ""; width: 12px; border-bottom: 1px dotted var(--edge); margin-left: 5px }
+.categories button::after { content: ""; position: absolute; inset: 0 auto 0 5px; border-left: 1px dotted var(--edge) }
+.categories button:first-child::after { top: 50% }
+.categories button:last-child::after { bottom: 50% }
+.categories button span { padding: 1px 3px }
+.categories button[aria-pressed=true] { background: transparent }
+.categories button[aria-pressed=true] span { background: var(--accent); color: white }
+.settings-page { flex: 1; overflow: auto; min-width: 0; margin-top: 22px }
+.page-title { background: var(--paper); padding: 4px var(--inset); margin-bottom: var(--inset); color: #717171; font-weight: 600 }
+.settings footer { flex-direction: column; padding: 22px 0 0; gap: 12px; border: 0 }
+.settings footer button { width: 96px }
+.settings fieldset { margin: 0 0 10px; padding: 6px 12px 12px; border: 1px solid var(--line) }
 .settings legend { padding-inline: var(--gap) }
 .settings .row { min-height: 32px; white-space: nowrap }
-.settings .label { width: 76px }
-.settings .keys .label { width: 92px }
+.settings .label { width: 86px }
+.settings .keys .label { width: 82px }
 .settings .row button { min-width: 50px }
-.settings .keys .key { width: 128px; background: var(--paper) }
+.settings .keys .key { width: 126px; background: var(--paper) }
 .settings .keys .key:hover, .settings .keys .recording { background: var(--hover); border-color: var(--accent) }
-.settings input:not([type=checkbox], [type=radio]), .settings select {
-  height: 23px;
+dialog input:not([type=checkbox], [type=radio]), .settings select {
+  height: 26px;
   background: var(--paper);
   border: 1px solid var(--edge);
   padding-inline: var(--gap);
 }
 .settings input[type=text] { flex: 1; min-width: 90px; font-family: var(--mono) }
 .settings small { display: block; margin-block: var(--gap) }
-.settings .warn { margin: 4px 12px; min-height: 16px }
+.settings .warn { position: sticky; bottom: 0; background: var(--face); padding: var(--gap) }
+.settings .sample { font-family: var(--mono); line-height: 1.3; padding: var(--inset); overflow: hidden; white-space: nowrap }
+.settings .sample i { display: inline-block; width: 1ch; height: 1.15em; vertical-align: bottom }
+.settings .warn:empty { display: none }
+.settings input[type=number] { width: 98px }
+.settings select { background-color: #e1e1e1 }
+dialog.session-list { width: min(796px, 96vw); height: min(572px, 94dvh) }
+.session-search { display: flex; align-items: center; position: relative; margin: var(--inset) }
+.session-search input { margin-left: auto; width: 48% }
+.session-search .icon { position: absolute; right: var(--gap); pointer-events: none }
+.session-search input[type=search] { padding-right: 24px }
+.session-table { flex: 1; overflow: auto; margin: 0 var(--inset); background: var(--paper); border: 1px solid var(--edge) }
+.session-table table { border-collapse: collapse; width: 100%; white-space: nowrap }
+.session-table th, .session-table td { height: calc(var(--item-h) - 3px); text-align: left; font-weight: 400; padding: 0 6px; border-right: 1px solid #e6ebef }
+.session-table th { position: sticky; top: 0; background: var(--paper); border-bottom: 1px solid var(--line) }
+.session-table img { width: var(--icon); vertical-align: middle; margin-right: var(--gap) }
+.session-table tr:hover { background: var(--hover) }
+.session-table [aria-selected=true] { background: var(--selected) }
+.session-list footer { border: none; padding: var(--inset) }
+.session-list footer button { width: 142px }
+@media (max-width: 720px) {
+  .settings-body { display: grid; grid-template-columns: 110px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto }
+  .settings footer { grid-column: 1 / -1; flex-direction: row; padding: 0 }
+}

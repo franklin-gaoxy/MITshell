@@ -1,0 +1,3 @@
+// Wails dialog/window icon and Win32 class icon.
+3 ICON "build/logo.ico"
+32512 ICON "build/logo.ico"
