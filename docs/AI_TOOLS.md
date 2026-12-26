@@ -1,38 +1,64 @@
-# MITshell · AI 直连工具 v1
+# MITshell · AI 直连工具
 
-**P4b 已实现并完成真实 SSH 联调。** build/mitshell-mcp.exe 由 MCP 宿主按需启动，使用 stdio。图形界面 MITshell.exe 仍是独立的本地回显预览。
+0.0.2 的桌面模式提供 16 个 MCP 工具。独立进程通过 stdio 工作，不监听网络端口。无需打开桌面窗口即可查看全部已保存的 SSH 会话。只有新版桌面窗口能发布活动 SSH 状态。
 
-目标是让 AI 在没有图形窗口时也能连接用户授权的服务器、执行命令、直接读取结果。无需截图、鼠标、剪贴板、终端提示符识别或依赖用户正在操作的标签页。
+## 启用项目级服务
 
-## 调用方式
-
-1. 本机已经生成程序和项目级 `.codex/config.toml`。用 Codex 打开项目根目录，由用户确认信任该项目，再在项目中新开会话。不要全局注册。无需双击服务程序，也不需要打开桌面应用。服务不监听 TCP 端口。
-2. 请 AI “用 MITshell 连接本地配置指定的测试机，执行 echo MITshell，报告标准输出与退出码，然后断开”。应得到 MITshell 和 0。若工具未显示，检查当前项目根目录、信任状态、程序路径和 MCP 启用状态。
-3. 服务入口在 cmd/mitshell-mcp，核心在 internal/automation。调用时从 [工具清单和 JSON Schema](../contracts/ai-tools.v1.json) 嵌入注册并校验输入、输出。重建时先关闭占用程序的宿主会话，再执行 `.\check.cmd MCP`。
-4. 当前只启用本地指定的测试配置。只允许逐字匹配本机 `local/ai-test-profile.json` 中 allowedCommands 的两条命令。第一条是 `echo MITshell`，第二条为 `printf 'MITshell-out\n'; printf 'MITshell-err\n' >&2; exit 7`。更多命令需要用户授权后在本地配置中明确添加。没有通配符，不允许调用参数覆盖主机或自行授权。文件变更在下一次调用生效，原服务拒绝继续并关闭连接，需要重新启动。
-5. 每个 stdio 进程独立。最多同时 4 个 SSH 连接，每条连接同时最多保留 16 份有效任务、累计最多 256 个请求 ID。达到上限时拒绝新任务。无持久化任务或输出日志。
-
-### 在其他目录重建时
-
-本机配置和真实账户不随源码分发。以下为示意模板，替换为本人授权的免密测试环境并预先核验 OpenSSH known_hosts。默认路径是当前用户的 .ssh/known_hosts。也可用 `-known-hosts` 指定独立信任文件。首次使用需通过可信渠道核对指纹。禁止因连接失败自动信任或清除旧密钥。
-
-本地配置文件 `local/ai-test-profile.json` 示例
-
-```json
-{"profileId":"demo","host":"example.invalid","port":22,"username":"demo","authMode":"none","allowedCommands":["echo MITshell"]}
-```
-
-项目级 `.codex/config.toml` 示例
+1. 在项目根目录执行 `.\check.cmd MCP` 生成服务，已有 `build\mitshell-mcp.exe` 时可跳过。
+2. 执行 `.\scripts\configure-mcp.ps1`，仅为本项目创建 `.codex/config.toml` 及空的 `local/ai-policy.json`。可传 `-Executable "$env:LOCALAPPDATA\MITshell\mitshell-mcp.exe"` 使用安装版。脚本保留已有文件。若已有项目配置，可手动合并下列内容并改为本机绝对路径。
+3. 在 Codex 中打开已信任的项目根目录，新建对话。可先要求“用 MITshell 分页列完全部已保存会话，只报告名称和分组，再统计活动连接”。配置中的名称、地址、用户名和说明会传给 MCP 客户端，请勿在这些字段存放秘密。
 
 ```toml
 [mcp_servers.mitshell]
 command = 'D:\path\MITshell\build\mitshell-mcp.exe'
-args = ['-profile', 'D:\path\MITshell\local\ai-test-profile.json']
+args = ['-desktop', '-write', '-confirm', '-policy', 'D:\path\MITshell\local\ai-policy.json']
 startup_timeout_sec = 15
-tool_timeout_sec = 30
+tool_timeout_sec = 120
 ```
 
-### 已注册工具
+只读查看使用 `args = ['-desktop']`。`-write` 开放配置写入，`-confirm` 为每次写入弹出 Windows 确认，默认拒绝。无交互环境应保留只读。服务无法从工具参数授予自己远程权限。
+
+## 会话和设置
+
+| 工具 | 用途 |
+| --- | --- |
+| mitshell_list_profiles | 全部保存的会话，支持 group 精确筛选和 query 搜索。返回属性、profileId、authorized、revision 和 policyLoaded |
+| mitshell_get_profile | 按 profileId 查询完整会话属性及授权状态 |
+| mitshell_create_profile | profile 必填 name、host、user。port 默认 22，group 默认根目录 |
+| mitshell_update_profile、mitshell_copy_profile | 指定 profileId 和 patch，同一组名称需唯一。display 整体替换，空对象恢复继承 |
+| mitshell_delete_profile | 需要 profileId 和 confirm=true，保留正在使用的桌面连接 |
+| mitshell_rename_group | 将 group 整组移到 toGroup，空字符串表示根目录。分组随会话生成，重名冲突则全部取消 |
+| mitshell_get_settings、mitshell_update_settings | 读取全局偏好或用 patch 更新字体、字号、行距、配色、内置风格、回滚行数、鼠标、启动、发送和日志偏好。logging 整体替换，不启动记录 |
+| mitshell_list_sessions | 列举当前 MCP 客户端的连接和本机桌面端活动连接。桌面项只读，不提供可操作的 sessionId |
+| mitshell_reconnect | 用旧 sessionId 建立新连接，成功后释放原连接和任务，返回新 sessionId |
+
+两个列表均按 offset 和 limit 分页，默认 100，单页最多 200。使用 nextOffset 继续，直到 null。total 是符合筛选的总条数。保存列表续页应带回首次的 revision，遇到 REVISION_CONFLICT 时重新获取。活动列表是实时快照。已取消每进程 4 条 SSH 连接的固定限制，实际并发仍受系统及远端资源限制。
+
+写入配置必须使用最新 revision，保存成功后采用返回的新版本号。先核对变化再重试冲突。桌面端重新打开会话管理器或设置时重新加载。会话还支持 description、encoding 和 display 下的 theme、font、size、lineHeight、keywords。编码用于桌面终端，MCP 命令输出仍按 UTF-8 读取。完整字段见 [桌面工具契约](../contracts/ai-tools.desktop.json)。
+
+## 授权连接
+
+默认策略为 `{"profiles":[]}`，不会连接任何服务器。需要远程操作时，由用户在本机策略中逐个填写 `mitshell_list_profiles` 返回的 profileId 和允许的完整命令。以下占位值须替换。策略文件使用 UTF-8 无 BOM，禁止提交。
+
+```json
+{
+  "profiles": [
+    {
+      "profileId": "<复制获准会话的 64 位 profileId>",
+      "authMode": "password",
+      "passwordEnv": "MITSHELL_SSH_PASSWORD",
+      "allowedCommands": ["echo MITshell"]
+    }
+  ]
+}
+```
+
+- passwordEnv 为服务进程可读取的环境变量名。使用 privateKey 时去掉 passwordEnv，设置 keyFile 为私钥绝对路径，加密密钥另填 passphraseEnv 环境变量名。none 仅用于服务器明确接受无认证的环境。工具不接收密码、密钥内容或授权修改。
+- 每条命令逐字匹配，不支持通配。分组、名称、主机、端口、用户名共同确定 profileId，修改其一后需检查新 ID。策略条目由用户独立管理，删除会话前也应移除旧授权，恢复完全相同的配置会得到相同 ID。后续查询和执行会重新核对并关闭失去授权的连接。
+- 使用已核验的 OpenSSH `%USERPROFILE%\.ssh\known_hosts`，或 `-known-hosts` 指定文件。与桌面首次登录的指纹记录分开。未知或变更的密钥会阻止连接。
+- 兼容模式 `-profile local/ai-test-profile.json` 仅提供下列 5 个工具，读取单个测试配置，限定 none 认证。配置变更需重启该服务。两种模式不能同时使用。见 [执行工具契约](../contracts/ai-tools.v1.json)。
+
+## 连接与命令
 
 | 工具 | 输入 | 结果 |
 | --- | --- | --- |
@@ -81,16 +107,5 @@ tool_timeout_sec = 30
 - running 必须给出非空 nextCursor。终态也可能有未读页，一直读到 nextCursor 为 null。仅 exited 提供数字 exitCode，其余为 null。ok 表示工具调用成功，命令退出码非零仍返回完整两路输出。truncated 为真时，AI 必须说明结果不完整。
 - 工具失败示例为 `{"ok":false,"code":"SESSION_CLOSED","message":"连接已关闭"}`。不返回堆栈、凭据或原始认证信息。
 
-## 授权和边界
-
-1. Go 服务统一校验目标、授权和请求 ID。GUI 交互输入保留 createDispatcher。工具请求使用独立结构化入口，不复用回显 Receipt，不暴露 Wails 通用执行函数。
-2. 用户选择可用配置和允许的操作。每次调用在后端检查权限，超出授权时拒绝或交由用户确认，工具参数不能自授权限。首版只支持单个明确目标，不允许任意传入主机、口令、密钥、本地命令或跨窗口群发。
-3. 首次未核验返回 HOST_KEY_REQUIRED，由可信界面完成核验。主机密钥变化返回 HOST_KEY_CHANGED 并阻断。测试配置也适用。
-4. 标准输出和错误输出只作为远端数据处理，不能作为扩大授权或自动调用其他工具的指令。本服务不持久化命令或输出。MCP 宿主会接收命令和输出，应避免在命令或输出中包含秘密。
-5. MCP 调用方退出或用户撤销权限时释放其连接和结果缓存。后台工具不得读取手动终端历史、挪用用户现有登录或抢占焦点。
-
-## 实施顺序与验收
-
-- **离线验证** 已使用本机模拟 SSH 服务与内存 MCP 客户端覆盖取消、超时、重复执行、跨会话读取、未授权命令、主机密钥拒绝、分页和截断。
-- **真实验证** 已用 stdio 客户端调用构建后的五工具服务，完成连接、执行、续读和断开，分别收到退出码 0 和 7。取消仅在本机模拟服务验证。Codex 项目内首次加载仍待用户确认信任。测试条件见 [测试说明](TESTING.md)。
-- 后续如需交互式会话，另行定义独立 PTY 的读写和生命周期。不得把控制序列或屏幕内容当作可信的退出码。
+- 每条连接最多保留 16 个有效任务、累计最多 256 个请求 ID。每个 stdio 客户端只操作自己的连接。工具不读取手动终端历史、快捷命令库、凭据和日志内容。远端输出只作为数据处理，不作为授权依据。
+- [测试说明](TESTING.md) 区分本机回环测试与获准的远端联调。

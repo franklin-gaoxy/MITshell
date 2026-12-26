@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"mitshell/internal/prefs"
 	"mitshell/internal/sshpolicy"
 
 	"golang.org/x/crypto/ssh"
@@ -24,6 +25,8 @@ import (
 )
 
 type Request struct {
+	Name     string `json:"name"`
+	Group    string `json:"group"`
 	Encoding string `json:"encoding"`
 	Host     string `json:"host"`
 	Port     int    `json:"port"`
@@ -39,16 +42,20 @@ type Result struct {
 }
 
 type remote struct {
-	record  recorder
-	reading sync.Mutex
-	conn    net.Conn
-	input   io.Writer
-	shell   *ssh.Session
-	output  io.ReadCloser
-	codec   encoding.Encoding
+	unpublish func()
+	record    recorder
+	reading   sync.Mutex
+	conn      net.Conn
+	input     io.Writer
+	shell     *ssh.Session
+	output    io.ReadCloser
+	codec     encoding.Encoding
 }
 
 func (r *remote) close() {
+	if r.unpublish != nil {
+		r.unpublish()
+	}
 	r.conn.Close()
 	r.output.Close()
 	if err := r.record.stop(true); err != nil && r.record.fail != nil {
@@ -198,11 +205,13 @@ func (m *Manager) Connect(ctx context.Context, req Request) (Result, error) {
 		reader.Close()
 		return Result{}, disconnected
 	}
+	r.unpublish = prefs.Publish(filepath.Dir(m.dir), prefs.Live{Name: req.Name, Group: req.Group, Host: req.Host, User: req.User, Port: req.Port, Encoding: req.Encoding})
 	m.active[id] = r
 	m.mu.Unlock()
 	owned = true
 	go func() {
 		shell.Wait()
+		r.unpublish()
 		writer.Close()
 		client.Close()
 	}()

@@ -15,7 +15,14 @@ func Server(service *Service) *mcp.Server {
 	if err := json.Unmarshal(contracts.Tools, &spec); err != nil {
 		panic(err)
 	}
-	server := mcp.NewServer(&mcp.Implementation{Name: "mitshell", Version: "0.1.0"}, nil)
+	if service.desktop != nil {
+		var extra struct{ Tools []*mcp.Tool }
+		if err := json.Unmarshal(contracts.DesktopTools, &extra); err != nil {
+			panic(err)
+		}
+		spec.Tools = append(spec.Tools, extra.Tools...)
+	}
+	server := mcp.NewServer(&mcp.Implementation{Name: "mitshell", Version: "0.2.0"}, nil)
 	for _, tool := range spec.Tools {
 		check := validator(tool.InputSchema)
 		out := validator(tool.OutputSchema)

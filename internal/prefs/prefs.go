@@ -36,6 +36,13 @@ type Store struct {
 
 func NewStore(path string) *Store { return &Store{path: path, loaded: -1} }
 
+// Revision 返回本次加载的版本，跨进程保存仍由 Save 内部锁二次核对。
+func (s *Store) Revision() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.loaded
+}
+
 // Load 解析失败时保留原件并返回安全默认值；未来版本只读不覆盖。
 func (s *Store) Load() LoadReply {
 	s.mu.Lock()

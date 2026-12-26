@@ -17,6 +17,7 @@ import (
 )
 
 type profile struct {
+	PasswordEnv, KeyFile, PassphraseEnv string
 	ProfileID, Host, Username, AuthMode string
 	Port                                int
 	AllowedCommands                     []string
@@ -31,11 +32,15 @@ func load(path string) (profile, error) {
 	return p, nil
 }
 
-// Key verification always precedes user authentication. No password or agent fallback.
+// 先验证主机密钥，仅使用本机授权的认证方式。
 func dial(ctx context.Context, p profile, hosts string) (*ssh.Client, string) {
 	check, err := knownhosts.New(hosts)
 	if err != nil {
 		return nil, "HOST_KEY_REQUIRED"
+	}
+	methods, err := authMethods(p)
+	if err != nil {
+		return nil, "AUTH_FAILED"
 	}
 	addr := net.JoinHostPort(p.Host, strconv.Itoa(p.Port))
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -47,7 +52,7 @@ func dial(ctx context.Context, p profile, hosts string) (*ssh.Client, string) {
 	deadline, _ := ctx.Deadline()
 	conn.SetDeadline(deadline)
 	code := "TRANSPORT_ERROR"
-	config := &ssh.ClientConfig{User: p.Username, HostKeyCallback: func(name string, remote net.Addr, key ssh.PublicKey) error {
+	config := &ssh.ClientConfig{User: p.Username, Auth: methods, HostKeyCallback: func(name string, remote net.Addr, key ssh.PublicKey) error {
 		err := check(name, remote, key)
 		if err != nil {
 			var mismatch *knownhosts.KeyError

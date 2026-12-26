@@ -49,6 +49,7 @@ export function useShell() {
   const stylePicker = ref<HTMLInputElement>()
   const styleDraft = ref<CustomStyle>()
   const styleIssue = ref('')
+  const refreshing = ref(false)
   const readingStyle = ref(false)
   async function loadStyle() {
     const input = stylePicker.value
@@ -77,7 +78,7 @@ export function useShell() {
     /* 填入时显示撰写窗格 */ () => { bars.compose = true }, notice)
   // 所有模态入口都要阻断业务按键和异步抢焦点。
   function modal() {
-    return !!(about.value || styleDraft.value || readingStyle.value || logs.target || appearance.value || ssh.panel || message.value || prefs.editing || listing.value || commands.panel || commands.target)
+    return !!(refreshing.value || about.value || styleDraft.value || readingStyle.value || logs.target || appearance.value || ssh.panel || message.value || prefs.editing || listing.value || commands.panel || commands.target)
   }
 
   // 使用实际生效的键位生成提示。
@@ -242,6 +243,14 @@ export function useShell() {
     if (disabled(action, id) || (id && !ws.session(id)) || modal()) return
     status.value = ''
     try {
+      // 管理器重新打开时同步其他窗口和 MCP 的更新，不覆盖正在编辑的副本。
+      if (['ssh', 'new-tab', 'settings', 'mouse', 'keys'].includes(action)) {
+        refreshing.value = true
+        try { await prefs.load(host.preferences) }
+        finally { refreshing.value = false }
+        status.value = prefs.notice
+        if (modal() || (id && !ws.session(id))) return
+      }
       switch (action) {
         case 'display':
           appearance.value = { id, draft: { ...ws.session(id)?.display } }

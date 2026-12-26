@@ -58,7 +58,7 @@ export function endpoint(p: Profile) {
 }
 
 export interface SSHPort {
-  ConnectSSH(request: Pick<Profile, 'host' | 'port' | 'user' | 'encoding'> & {
+  ConnectSSH(request: Pick<Profile, 'name' | 'group' | 'host' | 'port' | 'user' | 'encoding'> & {
     password: string; trust: string; cols: number; rows: number
   }): Promise<{ id: string; fingerprint: string }>
   ReadSSH(id: string): Promise<string>

@@ -188,7 +188,7 @@ export const usePreferences = defineStore('preferences', {
     async load(port: PreferencesPort) {
       try {
         const { global, notice, readOnly } = await port.load()
-        if (global && typeof global === 'object') this.saved = preserveShortcuts({ ...global })
+        this.saved = global && typeof global === 'object' ? preserveShortcuts({ ...global }) : {}
         if (!validFont(this.saved.fontFamily)) delete this.saved.fontFamily
         if (!validLineHeight(this.saved.lineHeight)) delete this.saved.lineHeight
         if (styleError(this.saved.customStyle)) delete this.saved.customStyle

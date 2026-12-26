@@ -13,7 +13,7 @@ try {
     throw 'Build the matching application version before packaging.'
   }
   if ($Version.Build -lt 0 -or $Version.Revision -ge 0) { throw "Use a three-part MSI version." }
-  if (!(Test-Path build/MITshell.exe) -or !(Test-Path build/logo.ico)) { throw "Run check.cmd Build first." }
+  if (!(Test-Path build/MITshell.exe) -or !(Test-Path build/mitshell-mcp.exe) -or !(Test-Path build/logo.ico)) { throw "Run check.cmd Build first." }
   $name = if ($Smoke) { "MITshell-Smoke-$Version" } else { "MITshell-$Version-x64" }
   $obj = "build\$name.wixobj"
   $flags = @("-dVersion=$Version")

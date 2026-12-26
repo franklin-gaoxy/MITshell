@@ -38,13 +38,18 @@ func signer(t *testing.T) ssh.Signer {
 // In-process loopback SSH, no shell, credentials, external traffic or real commands.
 func fixture(t *testing.T) (*Service, *atomic.Int32) {
 	t.Helper()
+	return authFixture(t, &ssh.ServerConfig{NoClientAuth: true})
+}
+
+func authFixture(t *testing.T, cfg *ssh.ServerConfig) (*Service, *atomic.Int32) {
+	t.Helper()
 	listener, e := net.Listen("tcp", "127.0.0.1:0")
 	if e != nil {
 		t.Fatal(e)
 	}
 	t.Cleanup(func() { listener.Close() })
 	key := signer(t)
-	cfg := &ssh.ServerConfig{NoClientAuth: true}
+
 	other, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -162,7 +167,7 @@ func TestTrustAndRevocation(t *testing.T) {
 		if err := os.WriteFile(s.hosts, []byte(test.line), 0600); err != nil {
 			t.Fatal(err)
 		}
-		r := s.connect(t.Context(), "test")
+		r := s.call(t.Context(), "mitshell_connect", Args{ProfileID: "test"})
 		if r["code"] != test.code {
 			t.Fatal(r)
 		}

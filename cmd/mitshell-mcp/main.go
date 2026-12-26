@@ -17,15 +17,35 @@ func main() {
 	if err != nil {
 		log.Fatal("No local user directory")
 	}
-	profile := flag.String("profile", "", "local profile file (required)")
+	profile := flag.String("profile", "", "local profile file (legacy mode)")
 	hosts := flag.String("known-hosts", filepath.Join(home, ".ssh", "known_hosts"), "trusted OpenSSH host keys")
+	desktop := flag.Bool("desktop", false, "Use the desktop session catalog")
+	write := flag.Bool("write", false, "Allow catalog changes")
+	ask := flag.Bool("confirm", false, "Ask the desktop user before each change")
+	policy := flag.String("policy", "", "Local remote-access grants (optional)")
 	flag.Parse()
-	if *profile == "" {
-		log.Fatal("Specify -profile FILE. Only stdio transport is supported.")
-	}
-	service, err := automation.New(*profile, *hosts)
-	if err != nil {
-		log.Fatal(err)
+	var service *automation.Service
+	if *desktop {
+		if *profile != "" {
+			log.Fatal("Choose -profile or -desktop")
+		}
+		cfg, err := os.UserConfigDir()
+		if err != nil {
+			log.Fatal("No settings directory")
+		}
+		d := automation.Desktop{Settings: filepath.Join(cfg, "MITshell", "settings.json"), Policy: *policy, Write: *write}
+		if *ask {
+			d.Confirm = confirm
+		}
+		service = automation.NewDesktop(d, *hosts)
+	} else {
+		if *profile == "" || *write || *ask || *policy != "" {
+			log.Fatal("Specify -desktop or -profile FILE")
+		}
+		service, err = automation.New(*profile, *hosts)
+		if err != nil {
+			log.Fatal(err)
+		}
 	}
 	defer service.Close()
 	server := automation.Server(service)

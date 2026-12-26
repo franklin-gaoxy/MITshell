@@ -47,7 +47,7 @@ export function useSSH(host: ReturnType<typeof createHost>, terms: Map<string, T
     busy.value = true
     try {
       const { host, port: sshPort, user } = profile
-      const result = await port.ConnectSSH({ host, port: sshPort, user, encoding: profile.encoding ?? 'UTF-8', password,
+      const result = await port.ConnectSSH({ name: profile.name, group: profile.group, host, port: sshPort, user, encoding: profile.encoding ?? 'UTF-8', password,
         trust: fingerprint.value, // 首个标签在 SSH 建立后才挂载，挂载时立即同步实测行列。
         cols: term?.cols ?? 80, rows: term?.rows ?? 24 })
       if (result.fingerprint) {

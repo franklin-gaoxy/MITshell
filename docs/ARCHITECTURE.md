@@ -22,7 +22,7 @@ core/delivery.ts → core/send.ts →  Transport.send(Input)  →  Receipt
 | 宿主 | createHost 提供 transport、name、fullscreen | 单列 WindowPort、ClipboardPort 与管理独立窗口的能力标记 |
 | 设置 | resolveSettings 和 PreferencesPort.load/save | 按 profileId 读写覆盖项 |
 | 连接 | 预览初始两个 ID，新增会话使用递增 ID | SessionPort.open/duplicate/resize/close/subscribe，输出流与回执分离 |
-| [AI 自动化](AI_TOOLS.md) | 本地 MCP stdio → internal/automation.Service → 独立 SSH exec，无需 WebView | 共享 internal/sshpolicy 密钥算法顺序，分别管理信任记录，保留会话隔离 |
+| [AI 自动化](AI_TOOLS.md) | 本地 MCP stdio → internal/automation.Service → prefs.Store 或独立 SSH exec，无需 WebView | 配置共用 revision 和文件锁。桌面在线元数据由 active 目录下的临时文件及进程锁标识。授权策略和信任记录独立，保持终端隔离 |
 | 敏感数据 | 无凭据 | 仅后端持凭据，前端接触凭据引用和授权结果 |
 
 切换步骤为实现等价的输入、输出、错误和窗口行为，注册到 createHost，跑共享样例及路由测试，再做单窗与两窗冒烟。只有宿主适配器和构建入口可依赖具体绑定。真实桌面桥不可用时，正式版须明确报错，禁止自动把真实连接伪装成回显。前端 fixtures 和 Go Echo 仅在离线测试中加载。
