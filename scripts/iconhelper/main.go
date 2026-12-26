@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/tc-hib/winres"
+	"github.com/tc-hib/winres/version"
 )
 
 func check(err error) {
@@ -16,8 +17,8 @@ func check(err error) {
 }
 
 func main() {
-	if len(os.Args) != 4 {
-		log.Fatal("usage: iconhelper input.ico output.syso architecture")
+	if len(os.Args) != 5 {
+		log.Fatal("usage: iconhelper input.ico output.syso architecture version")
 	}
 	input, err := os.Open(os.Args[1])
 	check(err)
@@ -25,6 +26,12 @@ func main() {
 	icon, err := winres.LoadICO(input)
 	check(err)
 	var resources winres.ResourceSet
+	var info version.Info
+	check(info.Set(version.LangDefault, version.ProductName, "MITshell"))
+	check(info.Set(version.LangDefault, version.FileDescription, "MITshell SSH Terminal"))
+	info.SetProductVersion(os.Args[4])
+	info.SetFileVersion(os.Args[4])
+	resources.SetVersionInfo(info)
 	for _, id := range []winres.ID{3, 32512} {
 		check(resources.SetIcon(id, icon))
 	}

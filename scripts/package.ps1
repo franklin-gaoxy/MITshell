@@ -1,12 +1,17 @@
 [CmdletBinding()]
 param(
   [string]$WixBin = "$env:WIX\bin",
-  [version]$Version = '0.6.4',
+  [version]$Version,
   [switch]$Smoke
 )
 $ErrorActionPreference = 'Stop'
 Push-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 try {
+  $appVersion = (Get-Content -LiteralPath 'frontend/package.json' -Raw -Encoding UTF8 | ConvertFrom-Json).version
+  if (!$Version) { $Version = [version]$appVersion }
+  if (!$Smoke -and ($Version.ToString() -ne $appVersion -or (Get-Item 'build/MITshell.exe').VersionInfo.ProductVersion -ne $appVersion)) {
+    throw 'Build the matching application version before packaging.'
+  }
   if ($Version.Build -lt 0 -or $Version.Revision -ge 0) { throw "Use a three-part MSI version." }
   if (!(Test-Path build/MITshell.exe) -or !(Test-Path build/logo.ico)) { throw "Run check.cmd Build first." }
   $name = if ($Smoke) { "MITshell-Smoke-$Version" } else { "MITshell-$Version-x64" }

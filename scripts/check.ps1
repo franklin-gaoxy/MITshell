@@ -21,6 +21,8 @@ try {
     Invoke-MITshellStep npm.cmd @('--prefix','frontend','test')
     if ($Mode -eq 'Build') {
       Invoke-MITshellStep npm.cmd @('--prefix','frontend','run','build')
+      $appVersion = (Get-Content -LiteralPath 'frontend/package.json' -Raw -Encoding UTF8 | ConvertFrom-Json).version
+      if ($appVersion -notmatch '^\d+\.\d+\.\d+$') { throw 'Use a three-part application version.' }
       # Embed Wails and Win32 icon groups only in the GUI.
       Invoke-MITshellStep node.exe @('scripts/icon.mjs')
       $rc = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\rc.exe" -ErrorAction SilentlyContinue |
@@ -32,9 +34,11 @@ try {
         if (-not $rc) {
           $icon = Join-Path $PWD 'build/logo.ico'
           $out = Join-Path $PWD $resource
-          Invoke-MITshellStep go.exe @('-C','scripts/iconhelper','run','.', $icon, $out, (go.exe env GOARCH))
+          Invoke-MITshellStep go.exe @('-C','scripts/iconhelper','run','.', $icon, $out, (go.exe env GOARCH), $appVersion)
         } else {
-          Invoke-MITshellStep $rc.FullName @('/nologo','/fo','build/logo.res','scripts/icon.rc')
+          @("#define APP_VERSION $($appVersion.Replace('.',',')),0", "#define APP_VERSION_TEXT ""$appVersion""") |
+            Set-Content -LiteralPath build/appversion.h -Encoding Ascii
+          Invoke-MITshellStep $rc.FullName @('/nologo','/i','build','/fo','build/logo.res','scripts/icon.rc')
           Invoke-MITshellStep "$env:windir\Microsoft.NET\Framework64\v4.0.30319\cvtres.exe" @('/nologo',"/machine:$machine","/out:$resource",'build/logo.res')
           # cvtres marks the compiler version as an absolute symbol. Go accepts
           # @feat.00 but expects compiler metadata like @comp.id in IMAGE_SYM_DEBUG.
@@ -47,6 +51,9 @@ try {
           }
         }
         Invoke-MITshellStep go.exe @('build','-tags','desktop,production','-ldflags','-H windowsgui','-o','build/MITshell.exe','.')
+        if ((Get-Item -LiteralPath 'build/MITshell.exe').VersionInfo.ProductVersion -ne $appVersion) {
+          throw 'The EXE product version does not match frontend/package.json.'
+        }
       } finally {
         if (Test-Path -LiteralPath $resource) { Remove-Item -LiteralPath $resource }
       }

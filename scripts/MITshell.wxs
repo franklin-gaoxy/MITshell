@@ -1,15 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <?ifndef Version ?>
-    <?define Version="0.6.4" ?>
+    <?error Supply Version from scripts/package.ps1 ?>
   <?endif?>
   <?ifdef Smoke ?>
     <?define Name="MITshell-P6-Smoke" ?>
-    <?define Upgrade="1BD97575-41F5-4889-A5D9-A46E78D47D17" ?>
+    <?define Upgrade="CE521A4C-6759-4F84-9369-8A8D81B20A94" ?>
+    <?define LegacyUpgrade="1BD97575-41F5-4889-A5D9-A46E78D47D17" ?>
     <?define Component="41924902-51F1-4751-8C0C-59A6F383D129" ?>
   <?else?>
     <?define Name="MITshell" ?>
-    <?define Upgrade="EDCB4A74-EC75-4D99-9D61-DDADEAAB5195" ?>
+    <?define Upgrade="4C7980ED-2C79-4C9A-894F-2DCF3A7AA300" ?>
+    <?define LegacyUpgrade="EDCB4A74-EC75-4D99-9D61-DDADEAAB5195" ?>
     <?define Component="59F5DB39-AF0B-42A0-AF0F-7981C3B935F0" ?>
   <?endif?>
   <Product Id="*" Name="$(var.Name)" Language="2052" Codepage="936"
@@ -17,6 +19,11 @@
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" InstallPrivileges="limited" Platform="x64" SummaryCodepage="936" />
     <MajorUpgrade Schedule="afterInstallInitialize"
                   DowngradeErrorMessage="已安装更新的 MITshell 版本。" />
+    <!-- The development builds used a higher version sequence before 0.0.1. -->
+    <Upgrade Id="$(var.LegacyUpgrade)">
+      <UpgradeVersion Minimum="0.5.0" IncludeMinimum="yes" Maximum="0.6.4" IncludeMaximum="yes"
+                      Property="MITSHELL_LEGACY" />
+    </Upgrade>
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
     <Icon Id="AppIcon.ico" SourceFile="build\logo.ico" />
     <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />

@@ -42,6 +42,7 @@ export function useShell() {
   const logs = useLogs(host, notice)
   const ssh = useSSH(host, terms, activate, notice)
   const table = computed(/* 合并用户主键位 */ () => effectiveTable(prefs.preview.keyBindings))
+  const about = ref(false)
   const message = shallowRef<{ title: string; body: string; preview?: string; resolve?: (ok: boolean) => void }>()
   const menus = useMenus(run)
   watch(() => prefs.ready ? prefs.activeStyle?.base ?? 'light' : undefined, base => host.titleTheme(base))
@@ -76,7 +77,7 @@ export function useShell() {
     /* 填入时显示撰写窗格 */ () => { bars.compose = true }, notice)
   // 所有模态入口都要阻断业务按键和异步抢焦点。
   function modal() {
-    return !!(styleDraft.value || readingStyle.value || logs.target || appearance.value || ssh.panel || message.value || prefs.editing || listing.value || commands.panel || commands.target)
+    return !!(about.value || styleDraft.value || readingStyle.value || logs.target || appearance.value || ssh.panel || message.value || prefs.editing || listing.value || commands.panel || commands.target)
   }
 
   // 使用实际生效的键位生成提示。
@@ -294,7 +295,7 @@ export function useShell() {
           styleDraft.value = prefs.customStyle ?? prefs.activeStyle ?? preset('light')
           return
         case 'about':
-          message.value = { title: '关于 MITshell', body: 'MITshell　·　0.6.4\nSSH 终端客户端' }
+          about.value = true
           return
       }
       activate(ws.active)
@@ -344,7 +345,7 @@ export function useShell() {
     window.removeEventListener('keydown', keydown, true)
     document.removeEventListener('fullscreenchange', syncScreen)
   })
-  return { stylePicker, styleDraft, styleIssue, loadStyle, applyStyle, logs, appearance, applyDisplay, ssh, ws, prefs, commands, composer, bars, listing, status, activeTerm, locks, settingsPage,
+  return { about, stylePicker, styleDraft, styleIssue, loadStyle, applyStyle, logs, appearance, applyDisplay, ssh, ws, prefs, commands, composer, bars, listing, status, activeTerm, locks, settingsPage,
     message, answer, register, sync, activate, choose, notice, send, quick, run, savePreferences,
     controls: { disabled, pressed, hint }, ...menus, context }
 }

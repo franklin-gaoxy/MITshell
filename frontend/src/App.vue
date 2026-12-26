@@ -21,9 +21,10 @@ import QuickCommandBar from './components/command/QuickCommandBar.vue'
 import ComposePane from './components/command/ComposePane.vue'
 import SettingsDialog from './components/settings/SettingsDialog.vue'
 import CommandMenu from './components/common/CommandMenu.vue'
+import AboutDialog from './components/common/AboutDialog.vue'
 import DialogFrame from './components/common/DialogFrame.vue'
 
-const { stylePicker, styleDraft, styleIssue, loadStyle, applyStyle, logs, appearance, applyDisplay, ssh, ws, prefs, commands, composer, bars, listing, status, activeTerm, locks, settingsPage, message, answer,
+const { about, stylePicker, styleDraft, styleIssue, loadStyle, applyStyle, logs, appearance, applyDisplay, ssh, ws, prefs, commands, composer, bars, listing, status, activeTerm, locks, settingsPage, message, answer,
   register, sync, activate, choose, notice, send, quick, context, run, savePreferences, controls,
   popup, menu, showMenu, tabContext, select } = useShell()
 </script>
@@ -84,6 +85,7 @@ const { stylePicker, styleDraft, styleIssue, loadStyle, applyStyle, logs, appear
     <StyleDialog v-if="styleDraft" :initial="styleDraft" :busy="prefs.saving" :error="styleIssue"
       :replacing="!!prefs.customStyle" @cancel="styleDraft = undefined" @apply="applyStyle('custom', $event)" />
     <SettingsDialog v-if="prefs.editing" :initial-page="settingsPage" @save="savePreferences" />
+    <AboutDialog v-if="about" @cancel="about = false" />
     <DialogFrame v-if="message" :title="message.title" @cancel="answer(false)">
       <div class="message">{{ message.body }}<pre v-if="message.preview">{{ message.preview }}</pre></div>
       <footer>
