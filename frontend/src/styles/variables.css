@@ -3,7 +3,9 @@
   --ui-font: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
   --mono: Consolas, "Microsoft YaHei", monospace;
   --ui-size: 12px;
-  --face: #f0f0f0;
+  --face: #fff;
+  --skin-caption: #fff;
+  --skin-button: #fff;
   --paper: #fff;
   --text: #0b0c10;
   --ink: #1e232a;
@@ -19,7 +21,6 @@
   --highlight: #83bcea;
   --tab-active: #45a8ef;
   --tab-passive: #a0a7ad;
-  --local-dot: #00b628;
   --danger: #c42b1c;
   --gap: 4px;
   --inset: 8px;
@@ -39,6 +40,34 @@
   --scroll-width: 14px;
   --divider: 4px;
 }
+
+/* 默认桌面使用纯白底色。浅色、深色和自定义风格共享这些派生色。 */
+[data-palette] {
+  --ink: var(--text);
+  --subtle: var(--muted);
+  --disabled: color-mix(in srgb, var(--text) 49%, var(--face));
+  --press: var(--selected);
+  --highlight: color-mix(in srgb, var(--accent) 68%, var(--face));
+  --skin-hover: var(--hover);
+  --skin-highlight: var(--highlight);
+  --skin-selected: var(--selected);
+  --skin-line: var(--line);
+  --skin-edge: var(--edge);
+  --skin-text: var(--text);
+  --skin-muted: var(--muted);
+  --skin-caption: var(--face);
+  --skin-button: color-mix(in srgb, var(--paper) 55%, var(--face));
+  --skin-scroll: color-mix(in srgb, var(--edge) 70%, var(--face));
+  background: var(--face);
+  color: var(--text);
+}
+main[data-palette] :is(select, textarea, option) { color: var(--text) }
+main[data-palette] option { background: var(--paper) }
+main[data-palette] :is(input,textarea)::placeholder { color: var(--muted); opacity: .85 }
+main[data-palette] .active .tab.current .tab-close:not(:hover) { color: inherit }
+main[data-palette] .tab.current .connection-dot.connected { outline: 1px solid currentColor }
+main[data-palette]:has(.compose:focus-within, dialog[open], .dropdown) .active .tab.current { color: var(--text) }
+main[data-palette] .editor .cm-content { color: var(--text) }
 
 /* 低 DPI 保持中文笔画与点击区域清晰，高 DPI 交给系统缩放。 */
 @media (max-resolution: 1.1dppx) {

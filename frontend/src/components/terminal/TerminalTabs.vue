@@ -33,23 +33,23 @@ function scroll(e: WheelEvent) {
     <div class="tabs" ref="row" @wheel="scroll">
       <div v-for="(s, i) in group" :key="s.id" class="tab" :class="{ current: current === s.id }"
         @contextmenu.prevent="emit('context', $event, s.id)">
-        <button class="tab-title" :title="s.name + '  local://' + s.id" :aria-current="current === s.id"
+        <button class="tab-title" :title="s.name + '  ' + ws.address(s.id)" :aria-current="current === s.id"
           @click="emit('activate', s.id)">
-          <i class="local-dot" title="本地回显"></i><u>{{ i + 1 }}</u><span>{{ s.name }}</span>
+          <i class="connection-dot" :title="ws.connection(s.id)" :class="{ connected: s.connected }"></i><u>{{ i + 1 }}</u><span>{{ s.log ? '● ' : '' }}{{ s.name }}</span>
         </button>
-        <button class="tab-close" title="关闭标签" :disabled="ws.sessions.length < 2" @click="emit('run', 'close-tab', s.id)">
+        <button class="tab-close" title="关闭标签" @click="emit('run', 'close-tab', s.id)">
           <Icon name="close" />
         </button>
       </div>
     </div>
-    <button title="在本窗格新建标签" @click="emit('run', 'new-tab', current)"><Icon name="plus" /></button>
+    <button title="在本窗格打开 SSH 会话" aria-label="打开 SSH 会话" @click="emit('run', 'ssh', current)"><Icon name="plus" /></button>
     <span class="spacer"></span>
     <button class="step" title="上一标签" :disabled="group.length < 2" @click="step(-1)"><Icon name="prev" /></button>
     <button class="step" title="下一标签" :disabled="group.length < 2" @click="step(1)"><Icon name="next" /></button>
     <label class="tab-picker" title="本窗格的标签">
       <Icon name="expand" />
       <select aria-label="本窗格的标签" :value="current" @change="emit('activate', ($event.target as HTMLSelectElement).value)">
-        <option v-for="s in group" :key="s.id" :value="s.id">{{ s.name }}　local://{{ s.id }}</option>
+        <option v-for="s in group" :key="s.id" :value="s.id">{{ s.name }}　{{ ws.address(s.id) }}</option>
       </select>
     </label>
   </div>

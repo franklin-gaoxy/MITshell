@@ -29,7 +29,7 @@ small { font-size: inherit; color: var(--muted) }
 .icon, .caption img { flex: none; display: block; width: var(--icon); height: var(--icon) }
 .spacer { flex: 1 }
 .separator { height: var(--icon); width: 1px; margin-inline: var(--gap); background: var(--line); flex: none }
-.warn { color: #ac3018 }
+.warn { color: var(--warn, #ac3018) }
 .dropdown {
   position: fixed;
   z-index: 10;
@@ -49,7 +49,7 @@ small { font-size: inherit; color: var(--muted) }
 .dropdown button span { margin-left: auto; padding-left: 18px }
 .dropdown hr { margin: 2.5px 0 2.5px 26px; border: 0; border-top: 1px solid var(--line) }
 .dropdown button i { display: grid; place-items: center; width: 24px; align-self: stretch }
-.dropdown button .checked { background: #8dccff }
+.dropdown button .checked { background: var(--skin-selected, #8dccff) }
 .dropdown .icon { color: var(--ink) }
 .dropdown button:disabled .icon { color: var(--disabled) }
 .dropdown button:focus-visible { background: var(--selected); outline: none }

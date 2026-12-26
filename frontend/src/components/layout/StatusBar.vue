@@ -3,8 +3,8 @@ import { ref, watch } from 'vue'
 import type { Terminal } from '@xterm/xterm'
 import { useWorkspace } from '../../core/workspace'
 import Icon from '../common/Icon.vue'
-const props = defineProps<{ host: string; terminal?: Terminal; status: string; locks: { caps: boolean; num: boolean } }>()
-const emit = defineEmits<{ sessions: [] }>()
+const props = defineProps<{ terminal?: Terminal; status: string; locks: { caps: boolean; num: boolean } }>()
+const emit = defineEmits<{ logs: []; sessions: [] }>()
 const ws = useWorkspace()
 const size = ref('')
 const position = ref('')
@@ -33,14 +33,15 @@ watch(/* 使用稳定实例作为订阅边界 */ () => props.terminal, (term, _,
 <template>
   <footer class="statusbar">
     <span class="status-text" role="status" :class="{ warn: status }" :title="status">
-      {{ status || 'local://' + ws.active }}
+      {{ status || ws.address(ws.active) }}
     </span>
-    <span><Icon name="local" />{{ host }} 本地回显</span>
-    <span class="detail">xterm</span>
-    <span class="detail">UTF-8</span>
-    <span title="终端尺寸（列 × 行）"><Icon name="size" />{{ size }}</span>
-    <span class="detail" title="光标位置（行、列）"><Icon name="position" />{{ position }}</span>
-    <button title="已打开的会话" @mousedown.prevent @click="emit('sessions')">
+    <span><Icon name="ssh" />{{ ws.connection(ws.active) }}</span>
+    <button v-if="ws.session(ws.active)?.log" class="warn" title="会话日志" @click="emit('logs')">正在记录</button>
+
+    <span v-if="ws.active" title="终端编码">{{ ws.session(ws.active)?.profile?.encoding ?? 'UTF-8' }}</span>
+    <span v-if="ws.active" title="终端尺寸（列 × 行）"><Icon name="size" />{{ size }}</span>
+    <span v-if="ws.active" class="detail" title="光标位置（行、列）"><Icon name="position" />{{ position }}</span>
+    <button :disabled="!ws.active" title="已打开的会话" @mousedown.prevent @click="emit('sessions')">
       {{ ws.sessions.length }} 会话 <Icon name="drop" />
     </button>
     <span class="lock detail" :class="{ lit: locks.caps }">CAP</span>

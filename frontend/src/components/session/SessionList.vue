@@ -12,7 +12,7 @@ const selected = ref(ws.active)
 // 仅检索当前窗口中已经存在的运行会话。
 const rows = computed(() => {
   const key = query.value.trim().toLowerCase()
-  return ws.sessions.filter(/* 名称与本地地址均可匹配 */ s => (s.name + ' local://' + s.id).toLowerCase().includes(key))
+  return ws.sessions.filter(/* 名称与地址均可匹配 */ s => (s.name + ' ' + ws.address(s.id)).toLowerCase().includes(key))
 })
 // 过滤后不允许激活隐藏的旧选中项。
 const choice = computed(() => rows.value.find(/* 保留仍可见的选中项 */ s => s.id === selected.value) ?? rows.value[0])
@@ -40,7 +40,7 @@ function confirm(e: KeyboardEvent) {
   <DialogFrame title="已打开的会话" class="session-list" @cancel="emit('cancel')">
     <label class="session-search">
       当前窗口（{{ rows.length }}）
-      <input v-model="query" autofocus type="search" placeholder="搜索名称或本地地址" aria-label="搜索会话"
+      <input v-model="query" autofocus type="search" placeholder="搜索名称或地址" aria-label="搜索会话"
         @keydown.enter="confirm" @keydown.up="step($event, -1)" @keydown.down="step($event, 1)">
       <Icon name="search" />
     </label>
@@ -50,7 +50,7 @@ function confirm(e: KeyboardEvent) {
         <tbody>
           <tr v-for="s in rows" :key="s.id" :aria-selected="s.id === choice?.id"
             @click="selected = s.id" @dblclick="emit('choose', s.id)">
-            <td><img :src="logo" alt="">{{ s.name }}</td><td>local://{{ s.id }}</td><td>本地回显</td><td>{{ s.pane + 1 }}</td>
+            <td><img :src="logo" alt="">{{ s.name }}</td><td>{{ ws.address(s.id) }}</td><td>{{ ws.connection(s.id) }}</td><td>{{ s.pane + 1 }}</td>
           </tr>
         </tbody>
       </table>

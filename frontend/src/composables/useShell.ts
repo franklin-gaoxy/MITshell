@@ -1,4 +1,6 @@
 import { computed, nextTick, reactive, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { readStyle, preset, type StyleId, type CustomStyle } from '../core/style'
+import { displayError, type Display } from '../core/display'
 import type { Terminal } from '@xterm/xterm'
 import { createHost } from '../adapters/host'
 import { actions, type Action } from '../core/actions'
@@ -10,6 +12,8 @@ import { useCommands } from './useCommands'
 import { usePreferences } from '../core/settings'
 import { useWorkspace, type Id } from '../core/workspace'
 import type ComposePane from '../components/command/ComposePane.vue'
+import { useLogs } from './useLogs'
+import { useSSH } from './useSSH'
 import { useMenus } from './useMenus'
 
 // 每个窗口创建一套宿主、动作和焦点协调器。
@@ -20,50 +24,94 @@ export function useShell() {
   const composer = ref<InstanceType<typeof ComposePane>>()
   const bars = reactive({ toolbar: true, address: true, 'session-strip': true, status: true, quick: true, compose: false })
   const listing = ref(false)
-  // 默认两标签同窗，用户拆分时再展示每格独立的标签栏。
-  ws.merge()
+  const appearance = ref<{ id: Id; draft: Display }>()
+  function applyDisplay() {
+    if (!appearance.value || displayError(appearance.value.draft)) return
+    const { id, draft } = appearance.value
+    const session = ws.session(id)
+    if (session) session.display = { ...draft }
+    appearance.value = undefined
+    activate(id)
+  }
   const status = ref('')
   const activeTerm = shallowRef<Terminal>()
   const settingsPage = ref(0)
   const locks = reactive({ caps: false, num: false })
   const selected = ref(false)
   const terms = new Map<Id, Terminal>()
+  const logs = useLogs(host, notice)
+  const ssh = useSSH(host, terms, activate, notice)
   const table = computed(/* 合并用户主键位 */ () => effectiveTable(prefs.preview.keyBindings))
   const message = shallowRef<{ title: string; body: string; preview?: string; resolve?: (ok: boolean) => void }>()
   const menus = useMenus(run)
+  watch(() => prefs.ready ? prefs.activeStyle?.base ?? 'light' : undefined, base => host.titleTheme(base))
+  const stylePicker = ref<HTMLInputElement>()
+  const styleDraft = ref<CustomStyle>()
+  const styleIssue = ref('')
+  const readingStyle = ref(false)
+  async function loadStyle() {
+    const input = stylePicker.value
+    const file = input?.files?.[0]
+    if (!input || !file || modal()) return
+    input.value = ''
+    readingStyle.value = true
+    styleIssue.value = ''
+    try { styleDraft.value = await readStyle(file) }
+    catch (err) { message.value = { title: '导入风格失败', body: String(err) } }
+    finally { readingStyle.value = false }
+  }
+  async function applyStyle(id: StyleId, custom?: CustomStyle) {
+    if (prefs.saving || (id === prefs.uiStyle && !custom)) return
+    styleIssue.value = ''
+    try {
+      await prefs.update(host.preferences, custom ? { uiStyle: id, customStyle: custom } : { uiStyle: id })
+      styleDraft.value = undefined
+    } catch (err) {
+      if (styleDraft.value) styleIssue.value = String(err)
+      else status.value = String(err)
+    }
+  }
   // 只读同一窗口的已挂载编辑器。
   const commands = useCommands(host.preferences, composer, deliver,
     /* 填入时显示撰写窗格 */ () => { bars.compose = true }, notice)
   // 所有模态入口都要阻断业务按键和异步抢焦点。
   function modal() {
-    return !!(message.value || prefs.editing || listing.value || commands.panel || commands.target)
+    return !!(styleDraft.value || readingStyle.value || logs.target || appearance.value || ssh.panel || message.value || prefs.editing || listing.value || commands.panel || commands.target)
   }
 
   // 使用实际生效的键位生成提示。
   function hint(action: Action) {
+    if (action === 'style-custom') return prefs.customStyle?.name ?? '尚未创建'
     const raw = prefs.preview.keyBindings[action]
     if (raw === undefined) return actions[action].hint
     const chord = parseChord(raw)
     return chord ? formatChord(chord) : '未绑定'
   }
   // 菜单和工具按钮共用可用性条件。
-  function disabled(action: Action) {
+  function disabled(action: Action, id = menus.popup.value?.id ?? ws.active) {
+    if (action.startsWith('style-')) return prefs.readOnly || prefs.saving || (action === 'style-custom' && !prefs.customStyle)
     switch (action) {
+      case 'logs': case 'display': case 'find': case 'dup-tab': case 'close-tab':
+      case 'sessions': case 'compose-pane': case 'fullscreen': case 'history': return !ws.session(id)
+      case 'paste': return !ws.session(id)?.connected
+      case 'disconnect': return !ws.session(id)?.connected
+      case 'reconnect': return ws.session(id)?.connected !== false
+      case 'new-tab': case 'ssh': return prefs.saving
       case 'copy': return !selected.value
-      case 'submit': case 'send-to': return !bars.compose || !ws.draftText
-      case 'send-selection': return !bars.compose || !composer.value?.selected
+      case 'submit': return !ws.session(id)?.connected || !bars.compose || !ws.draftText
+      case 'send-to': return !bars.compose || !ws.draftText
+      case 'send-selection': return !ws.session(id)?.connected || !bars.compose || !composer.value?.selected
       case 'settings': case 'keys': case 'mouse': case 'manage-commands': return prefs.saving
-      case 'close-tab': return ws.sessions.length < 2
       case 'split-right': return !ws.canArrange('right')
       case 'split-down': return !ws.canArrange('down')
       case 'split': return ws.sessions.length < 2
       case 'merge': return ws.panes.length < 2
-      case 'new-window': case 'quit': return host.name === 'Web'
       default: return false
     }
   }
   // 显示当前窗口的面板勾选状态。
   function pressed(action: Action) {
+    if (action.startsWith('style-')) return action === 'style-' + prefs.uiStyle
     if (action === 'toolbar' || action === 'address' || action === 'session-strip' || action === 'status') return bars[action]
     if (action === 'quick-bar') return bars.quick
     if (action === 'compose-pane') return bars.compose
@@ -77,11 +125,11 @@ export function useShell() {
   }
   // 只在终端挂载和销毁时更改引用。
   function register(id: Id, term?: Terminal) {
-    if (term) terms.set(id, term)
+    if (term) { terms.set(id, term); ssh.mount(id, term) }
     else terms.delete(id)
     sync(id)
   }
-  watch(/* 始终反映活动会话 */ () => ws.active, sync)
+  watch(() => ws.active, id => { ws.finding = ''; status.value = ''; sync(id) })
   // 按稳定 ID 切换焦点和对应草稿。
   function activate(id: Id) {
     ws.focus(id)
@@ -108,13 +156,12 @@ export function useShell() {
     if (modal()) return resolve(false)
     message.value = {
       title: '确认发送', body: (multiline ? '内容包含换行。' : '') + (execute ? '发送并回车' : '仅发送原文') +
-        '，共 ' + ids.length + ' 个本地会话：\n' +
-        ids.map(/* 展示确认时的原目标 */ id => ws.name(id) + ' (local://' + id + ')').join('\n'),
+        '，共 ' + ids.length + ' 个会话：\n' +
+        ids.map(/* 展示确认时的原目标 */ id => ws.name(id) + ' (' + ws.address(id) + ')').join('\n'),
       preview: text,
       resolve,
     }
-  }), /* 在写入及回执时检查存活 */ id => terms.has(id) && ws.indexOf(id) >= 0,
-    /* 按原始 ID 回显 */ (id, output) => terms.get(id)?.write(output))
+  }), /* 在写入及回执时检查存活 */ id => terms.has(id) && !!ws.session(id)?.connected)
   // 一次发送收齐逐目标结果，失败不重试。
   async function deliver(intent: Intent) {
     try {
@@ -122,7 +169,7 @@ export function useShell() {
       if (result.failures.length) {
         const summary = '成功 ' + (result.count - result.failures.length) + '，失败 ' + result.failures.length + '。未自动重试。'
         const details = result.failures.map(/* 同名标签用稳定地址区分 */ f =>
-          (ws.name(f.id) || '已关闭') + ' (local://' + f.id + ')：' + f.reason).join('\n')
+          (ws.name(f.id) || '已关闭') + ' (' + f.id + ')：' + f.reason).join('\n')
         status.value = summary + ' ' + details
         if (!modal() && intent.source !== 'terminal') message.value = { title: '发送结果', body: summary + '\n' + details }
       }
@@ -131,12 +178,12 @@ export function useShell() {
   }
   // 键入与粘贴只允许单目标。
   function send(id: Id, intent: Omit<Intent, 'targets'>) {
-    if (!terms.has(id)) return false
+    if (!terms.has(id) || !ws.session(id)?.connected) return false
     return deliver({ ...intent, targets: [id] })
   }
   // 单击立即发送后归还原终端焦点，填入和选目标时不抢焦点。
   function quick(command: Command, choose = false, shortcut = false) {
-    if (modal()) return
+    if (modal() || !ws.active) return
     const id = ws.active
     commands.quick(command, choose, shortcut)
     if (!choose && !shortcut && command.mode !== 'fill') activate(id)
@@ -191,15 +238,31 @@ export function useShell() {
 
   // 所有界面动作在这里统一检查目标和模态锁。
   async function run(action: Action, id: Id = ws.active) {
-    if (disabled(action) || ws.indexOf(id) < 0 || modal()) return
+    if (disabled(action, id) || (id && !ws.session(id)) || modal()) return
     status.value = ''
     try {
       switch (action) {
-        case 'new-tab': return activate(ws.open(undefined, id))
+        case 'display':
+          appearance.value = { id, draft: { ...ws.session(id)?.display } }
+          return
+        case 'find':
+          ws.finding = id
+          await nextTick()
+          terms.get(id)?.element?.closest('article')?.querySelector<HTMLInputElement>('.terminal-find input')?.select()
+          return
+        case 'new-tab': return ssh.open(id, undefined, false, true)
         case 'sessions': listing.value = true; return
         case 'toolbar': case 'address': case 'session-strip': case 'status': bars[action] = !bars[action]; return
-        case 'dup-tab': return activate(ws.duplicate(id))
-        case 'close-tab': ws.close(id); return activate(ws.active)
+        case 'logs': return logs.open(id)
+        case 'ssh': return ssh.open(id)
+        case 'disconnect': return ssh.disconnect(id)
+        case 'reconnect': return ssh.open(id, ws.session(id)?.profile, true)
+        case 'dup-tab': {
+          const p = ws.session(id)?.profile
+          if (p) return ssh.open(id, { ...p, display: ws.session(id)?.display })
+          return
+        }
+        case 'close-tab': ssh.disconnect(id); ws.close(id); return activate(ws.active)
         case 'new-window': return await host.newWindow()
         case 'quit': return await host.quit()
         case 'split': ws.toggleSplit(); break
@@ -221,8 +284,17 @@ export function useShell() {
           if (bars.compose) void nextTick(/* 显示后再聚焦编辑器 */ () => composer.value?.focus())
           else activate(ws.active)
           return
+        case 'style-default': return applyStyle('default')
+        case 'style-light': return applyStyle('light')
+        case 'style-dark': return applyStyle('dark')
+        case 'style-custom': return applyStyle('custom')
+        case 'style-import': return stylePicker.value?.click()
+        case 'style-edit':
+          styleIssue.value = ''
+          styleDraft.value = prefs.customStyle ?? prefs.activeStyle ?? preset('light')
+          return
         case 'about':
-          message.value = { title: '关于 MITshell', body: 'MITshell　·　本地交互预览\n当前终端仅回显输入，不连接服务器或执行命令。' }
+          message.value = { title: '关于 MITshell', body: 'MITshell　·　0.6.4\nSSH 终端客户端' }
           return
       }
       activate(ws.active)
@@ -239,6 +311,7 @@ export function useShell() {
     locks.num = e.getModifierState('NumLock')
     if (modal()) return
     const target = e.target as HTMLElement
+    if (target.closest('.terminal-find')) return
     const pane = target.closest<HTMLElement>('[data-session]')
     const id = pane?.dataset.session ?? ws.active
     const context: KeyContext = {
@@ -263,7 +336,7 @@ export function useShell() {
     document.addEventListener('fullscreenchange', syncScreen)
     await prefs.load(host.preferences)
     status.value = prefs.notice
-    activate(ws.active)
+    if (prefs.saved.showSessionsOnStartup !== false) ssh.open(ws.active)
   })
   // 销毁窗口时清理监听与未决确认。
   onBeforeUnmount(() => {
@@ -271,7 +344,7 @@ export function useShell() {
     window.removeEventListener('keydown', keydown, true)
     document.removeEventListener('fullscreenchange', syncScreen)
   })
-  return { ws, prefs, commands, composer, bars, listing, status, activeTerm, locks, settingsPage, hostName: host.name,
+  return { stylePicker, styleDraft, styleIssue, loadStyle, applyStyle, logs, appearance, applyDisplay, ssh, ws, prefs, commands, composer, bars, listing, status, activeTerm, locks, settingsPage,
     message, answer, register, sync, activate, choose, notice, send, quick, run, savePreferences,
     controls: { disabled, pressed, hint }, ...menus, context }
 }

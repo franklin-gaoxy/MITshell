@@ -18,7 +18,7 @@ main > *, header > *, .tabbar, .compose > * { box-sizing: border-box; flex: none
 }
 .menubar { height: var(--menu-h); padding-left: 10px }
 .menubar button { height: 100%; padding: 0 5.6px }
-.menubar button[aria-expanded=true], .menubar button:enabled:hover { background: #e0e0e0; border-color: #dadada }
+.menubar button[aria-expanded=true], .menubar button:enabled:hover { background: var(--skin-hover, #e0e0e0); border-color: var(--skin-line, #dadada) }
 .strip { padding: 0 var(--gap) }
 header { position: relative }
 header::before {
@@ -32,10 +32,10 @@ header::before {
 header .strip { padding: 0 3px 0 10px }
 .toolbar { height: var(--tools-h); overflow-x: auto; scrollbar-width: none }
 .toolbar button, .session-strip button, .tabbar > button { flex: none; width: var(--button); height: var(--button); color: var(--ink) }
-.toolbar .separator { height: calc(var(--button) - 4px); background: #858585; margin-inline: 6px }
+.toolbar .separator { height: calc(var(--button) - 4px); background: var(--skin-edge, #858585); margin-inline: 6px }
 .toolbar .tool-arrow { width: 12px; margin-left: -2px }
 .toolbar .tool-arrow .icon { width: 10px }
-.toolbar button[aria-pressed=true]:not(:hover) { background: #dbeaf5; border-color: #afcce1 }
+.toolbar button[aria-pressed=true]:not(:hover) { background: var(--skin-selected, #dbeaf5); border-color: var(--skin-highlight, #afcce1) }
 .toolbar button:disabled { color: var(--edge) }
 .toolbar button:disabled .icon { opacity: .9 }
 .address { height: var(--address-h) }
@@ -48,7 +48,7 @@ header .strip { padding: 0 3px 0 10px }
   background: var(--paper);
 }
 .address .icon { position: absolute; left: var(--gap); pointer-events: none; color: var(--muted) }
-.address .icon:last-child { left: auto; right: 5px; width: 12px; color: #414141 }
+.address .icon:last-child { left: auto; right: 5px; width: 12px; color: var(--skin-muted, #414141) }
 .address select {
   appearance: none;
   flex: 1;
@@ -88,10 +88,11 @@ main:has(.compose:focus-within, dialog[open]) .pane, body:has(.dropdown) .pane {
 }
 .tab:hover { background: var(--hover) }
 .tab.current { background: var(--tab-passive); border-color: transparent }
-.active .tab.current { color: white; background: var(--selection); font-weight: 600 }
+.active .tab.current { color: var(--on-tab, white); background: var(--selection); font-weight: 600 }
 .tab .tab-title { justify-content: flex-start; flex: 1; min-width: 0; padding: 0 5px 0 9px; height: 100% }
 .tab .tab-title:enabled:is(:hover,:active) { background: transparent; border-color: transparent }
-.local-dot { width: 8px; height: 8px; background: var(--local-dot); border-radius: 50%; flex: none; margin-right: 3px }
+.connection-dot.connected { background: var(--accent) }
+.connection-dot { width: 8px; height: 8px; background: var(--disabled); border-radius: 50%; flex: none; margin-right: 3px }
 .tab-title span, .target, .status-text { overflow: hidden; text-overflow: ellipsis }
 .tab-close { width: 18px; height: 18px; color: var(--muted) }
 .tab-close .icon, .tabbar .step .icon, .tab-picker .icon { width: 12px; height: 12px }
@@ -116,6 +117,8 @@ main:has(.compose:focus-within, dialog[open]) .pane, body:has(.dropdown) .pane {
 .term .xterm { padding: 4px 4px 4px 0; box-sizing: border-box; height: 100% }
 /* FitAddon 读取四边内距计算整行整列；仅让实际滚动轨道贴齐右边。 */
 .term .xterm .xterm-scrollable-element { margin-right: -4px }
+.term .xterm .xterm-viewport { background-color: var(--terminal-bg) }
+.term .xterm .composition-view { background: var(--terminal-bg); color: var(--terminal-fg) }
 .scroll-buttons {
   position: absolute;
   inset: 0 0 0 auto;
@@ -132,8 +135,8 @@ main:has(.compose:focus-within, dialog[open]) .pane, body:has(.dropdown) .pane {
   color: var(--muted);
   pointer-events: auto;
 }
-.scroll-buttons button:hover { background: #dadada; border-color: transparent }
-.scroll-buttons button:active { background: var(--muted); color: white }
+.scroll-buttons button:hover { background: var(--skin-line, #dadada); border-color: transparent }
+.scroll-buttons button:active { background: var(--muted); color: var(--on-muted, white) }
 .scroll-buttons .icon { width: 11px; stroke-width: 2 }
 .scroll-buttons button:first-child .icon { transform: rotate(180deg) }
 .terminal-pane.history::after {
@@ -151,9 +154,9 @@ main:has(.compose:focus-within, dialog[open]) .pane, body:has(.dropdown) .pane {
   transition: none;
   z-index: 2;
 }
-.term .xterm .xterm-scrollable-element > .scrollbar.vertical > .slider { background-color: #ccc }
-.term .xterm .xterm-scrollable-element > .scrollbar.vertical > .slider:hover { background-color: #a6a6a6 }
-.term .xterm .xterm-scrollable-element > .scrollbar.vertical > .slider.active { background-color: #777 }
+.term .xterm .xterm-scrollable-element > .scrollbar.vertical > .slider { background-color: var(--skin-scroll, #ccc) }
+.term .xterm .xterm-scrollable-element > .scrollbar.vertical > .slider:hover { background-color: var(--skin-edge, #a6a6a6) }
+.term .xterm .xterm-scrollable-element > .scrollbar.vertical > .slider.active { background-color: var(--skin-muted, #777) }
 .full .terminal-pane::after { content: none }
 .full .term .xterm .xterm-scrollable-element > .scrollbar.vertical.invisible { opacity: 0; pointer-events: none }
 .full .term .xterm { padding: 0 }
@@ -169,7 +172,7 @@ main:has(.compose:focus-within, dialog[open]) .pane, body:has(.dropdown) .pane {
 .quick { height: var(--quick-h); overflow-x: auto; scrollbar-width: none }
 .quick > .icon { margin: 0 3px 0 2px }
 .quick button { padding-inline: var(--gap); height: var(--button) }
-.quick .icon { color: #383e46 }
+.quick .icon { color: var(--skin-text, #383e46) }
 .compose {
   height: var(--compose-h);
   min-height: 60px;
@@ -182,9 +185,9 @@ main:has(.compose:focus-within, dialog[open]) .pane, body:has(.dropdown) .pane {
   height: var(--button);
   padding-left: var(--gap);
   background: var(--tab-passive);
-  color: #131619;
+  color: var(--skin-text, #131619);
 }
-.compose:focus-within .compose-title { background: var(--tab-active); color: white }
+.compose:focus-within .compose-title { background: var(--tab-active); color: var(--on-tab, white) }
 .compose-title .target { margin-right: var(--inset); max-width: 60vw }
 .compose-title button { height: 100%; width: var(--button) }
 .compose-title .icon { width: 12px }
@@ -218,4 +221,12 @@ main:has(.compose:focus-within, dialog[open]) .pane, body:has(.dropdown) .pane {
 @media (max-width: 580px) {
   .menubar button { padding-inline: 3px }
   .statusbar span.detail:not(.status-text) { display: none }
+}
+
+.empty-workspace {
+  flex: 1; display: flex; justify-content: center; align-items: center; gap: var(--inset);
+  border-block: 1px solid var(--edge); background: var(--paper);
+}
+.empty-workspace button {
+  padding: 0 12px; height: 28px; color: var(--accent); border-color: var(--line);
 }

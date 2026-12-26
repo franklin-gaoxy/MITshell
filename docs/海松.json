@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "name": "海松",
+  "base": "dark",
+  "colors": {
+    "face": "#163333",
+    "paper": "#102626",
+    "text": "#e5f4ef",
+    "muted": "#a3c2bc",
+    "line": "#31514e",
+    "edge": "#577874",
+    "accent": "#70dcc0",
+    "hover": "#254845",
+    "selected": "#245854",
+    "tab-active": "#167365",
+    "tab-passive": "#365652",
+    "warn": "#ffb492"
+  }
+}

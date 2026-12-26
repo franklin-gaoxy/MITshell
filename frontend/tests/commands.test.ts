@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { nextTick, shallowRef } from 'vue'
-import { memoryPreferences } from '../src/adapters/host'
-import { examples, groupError, move, newCommand, remember, resolveCommand, type HistoryEntry } from '../src/core/commands'
+import { memoryPreferences, examples } from './fixtures'
+import { groupError, move, newCommand, remember, resolveCommand, type HistoryEntry } from '../src/core/commands'
 import { settingsError, usePreferences } from '../src/core/settings'
 import { createDelivery } from '../src/core/delivery'
 import { useWorkspace } from '../src/core/workspace'
@@ -19,11 +19,11 @@ describe('快速命令与撰写设置', () => {
     const prefs = usePreferences()
     await port.save({ fontSize: 17 })
     await prefs.load(port)
-    expect(prefs.groups).toEqual(examples())
+    expect(prefs.groups).toEqual([{ name: '常用', items: [] }])
     expect(prefs.composeHeight).toBeUndefined()
     const groups = examples()
     move(groups[0].items, 0, 3)
-    groups.push({ name: '本地', items: [{ ...newCommand('demo'), color: '#003388', mode: 'text', shortcut: 'F8' }] })
+    groups.push({ name: '本地', items: [{ ...newCommand(), label: 'demo', text: 'demo', color: '#003388', mode: 'text', shortcut: 'F8' }] })
     await prefs.update(port, { quickGroups: groups, sharedDraft: true, composeHeight: 135 })
     const reload = usePreferences(createPinia())
     await reload.load(port)

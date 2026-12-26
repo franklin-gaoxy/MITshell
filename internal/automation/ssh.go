@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"time"
 
+	"mitshell/internal/sshpolicy"
+
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
 )
@@ -59,13 +61,7 @@ func dial(ctx context.Context, p profile, hosts string) (*ssh.Client, string) {
 		}
 		return err
 	}}
-	// Prefer the same Ed25519 key negotiated by modern OpenSSH clients.
-	config.HostKeyAlgorithms = []string{ssh.KeyAlgoED25519}
-	for _, algo := range ssh.SupportedAlgorithms().HostKeys {
-		if algo != ssh.KeyAlgoED25519 {
-			config.HostKeyAlgorithms = append(config.HostKeyAlgorithms, algo)
-		}
-	}
+	config.HostKeyAlgorithms = sshpolicy.HostKeyAlgorithms()
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	c, channels, requests, err := ssh.NewClientConn(conn, addr, config)
 	if !stop() || err != nil {

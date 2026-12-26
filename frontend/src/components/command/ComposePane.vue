@@ -113,19 +113,19 @@ function finish() {
       @pointerup="finish" @pointercancel="height = undefined" />
     <div class="compose-title" @mousedown.prevent>
       <span>撰写{{ prefs.sharedDraft ? '（共享）' : '' }}</span>
-      <button :disabled="!selected" @click="emit('run', 'send-selection')">发送选区</button>
+      <button :disabled="!selected || !ws.session(ws.active)?.connected" @click="emit('run', 'send-selection')">发送选区</button>
       <button :disabled="!ws.draftText" @click="emit('run', 'send-to')">发送到…</button>
       <button @click="emit('run', 'history')">历史</button>
       <button :aria-pressed="privateMode" title="本窗口暂停记录命令历史" @click="emit('privacy')">
         {{ privateMode ? '已暂停记录' : '不记历史' }}
       </button>
       <span class="spacer"></span>
-      <span class="target" :title="'local://' + ws.active">发送至　{{ ws.name(ws.active) }}　(local://{{ ws.active }})</span>
+      <span class="target" :title="ws.address(ws.active)">发送至　{{ ws.name(ws.active) }}　({{ ws.address(ws.active) }})</span>
       <button title="隐藏撰写窗格" @click="emit('run', 'compose-pane')"><Icon name="close" /></button>
     </div>
     <div class="compose-body">
       <div class="compose-tools">
-        <button :title="'发送全文　' + hint" aria-label="发送全文" :disabled="!ws.draftText"
+        <button :title="'发送全文　' + hint" aria-label="发送全文" :disabled="!ws.draftText || !ws.session(ws.active)?.connected"
           @mousedown.prevent @click="emit('run', 'submit')"><Icon name="submit" /></button>
       </div>
       <div class="editor" ref="mount"></div>

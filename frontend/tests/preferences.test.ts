@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { defaults, resolveSettings, settingsError, usePreferences, type Loaded, type PreferencesPort } from '../src/core/settings'
-import { memoryPreferences } from '../src/adapters/host'
+import { memoryPreferences } from './fixtures'
 
 function fakePort(initial: Record<string, unknown> | null = null) {
   const state = { current: initial }
@@ -38,7 +38,7 @@ describe('设置存储与预览', () => {
     p.cancel()
     expect(p.editing).toBe(false)
     expect(p.preview.fontSize).toBe(18)
-    expect(p.preview.theme).toBe('night')
+    expect(p.preview.theme).toBe('white')
     expect(p.preview.clearAfterSend).toBe(false)
     expect(calls).toEqual([])
   })

@@ -2,15 +2,35 @@
 
 面向 Windows 的个人终端客户端工程。界面风格与操作习惯以 Windows 版 Xshell 为参考，见 [界面规范与功能索引](docs/XSHELL_UI.md)。优先打磨复制粘贴、快捷键、快速命令、撰写窗格、全屏和并排操作。首个桌面宿主为 Go + Wails，前端为 Vue 3 + TypeScript + Pinia + xterm.js + CodeMirror 6。
 
-**图形界面目前是本地交互预览。** 只把输入回显到模拟终端（启动时两个，可用标签栏的“＋”新建更多），不连接 SSH、不运行本地命令、不保存草稿或密码；P1a 起偏好设置（字号、配色、发送后清空等）保存到本机用户数据目录。左右并排与上下拆分为同窗窗格，“窗口 → 新建窗口”可再开一个独立窗口。请勿输入真实凭据。
+**MITshell 0.6.4（P6）支持交互式 SSH。** 从「文件 → SSH 会话管理器」打开会话列表。双击文件夹进入分组，双击会话登录。点「新建」填写名称、主机、端口和用户名。「确定」保存属性，「连接」仅使用当前填写的内容。登录时输入密码，首次连接核对指纹，密码不会保存。远端标签里的按键和命令会发送到真实主机。启动时默认显示会话列表，可在左下角取消勾选。关闭最后一个会话后显示空工作区。
+
+## 终端字体与行间距
+
+在「工具 → 设置 → 终端」选择字体、字号和行间距。默认使用本机 Consolas，16 像素，行高 1.04 倍。字号范围 8～48 像素，行间距 1～3 倍。支持即时预览，取消后恢复原值。「会话属性 → 外观 → 字体与配色」可单独保存会话偏好。「查看 → 当前终端显示」只更改当前标签。
+
+## 界面风格
+
+从「帮助」右侧的「风格」切换默认、浅色或深色。「编辑风格」可选色或填写十六进制色值，预览后点「应用」。选择「导入风格」可直接打开 [海松示例](docs/海松.json)。目前保留一份自定义风格，替换前可用「复制 JSON」另存为 UTF-8 文件。默认风格为纯白。未指定终端配色时，默认与浅色使用纯白终端，深色使用夜间终端，自定义按基础风格选用。已单独选择的终端配色优先。
 
 ## 本地 MCP 服务
 
 [AI 工具](docs/AI_TOOLS.md) 是独立的 Go 可执行程序。已实现真实 SSH 连接与五个 MCP 工具，使用本机 OpenSSH 信任记录和用户批准的命令清单。运行 `.\check.cmd MCP` 可离线测试并生成 `build\mitshell-mcp.exe`。项目中的 Codex 配置及测试账号仅保存在本机，不包含在源码包中。
 
+## 安装与更新
+
+Windows x64 需要 WebView2 运行时。关闭旧版后双击 `build\MITshell-0.6.4-x64.msi`，为当前用户安装，开始菜单打开 MITshell。也可直接运行 `build\MITshell.exe`。两者共享 `%APPDATA%\MITshell`。安装包仅包含桌面程序，卸载保留偏好、主机信任记录和日志。此构建未签名。首次用新版保存设置时保留 v1 原件 `settings.json.v1.bak`，请勿同时运行旧版编辑设置。
+
+## 会话日志
+
+连接后打开「文件 → 会话日志」，选择可读文本或原始字节，再点「开始记录」。默认关闭，重连后需重新开启。「保存选项」只保存参数。点状态栏「正在记录」可停止。默认每卷 10 MiB，不自动清理。「打开目录」定位日志。日志可能含敏感回显，传给他人前请脱敏。突然退出时保留已写出的 .partial 文件。详见[设置说明](docs/SETTINGS.md)。
+
 ## 立即试用
 
-打开 `build\MITshell.exe`。P3 默认单窗打开两个本地标签。地址下拉或“文件 → 已打开的会话”切换目标。Ctrl+Shift+D 切换拆分，工具栏或“窗口”菜单可选方向。每格有自己的标签、＋按钮与下拉列表。“查看 → 撰写窗格”展开编辑器，Enter 换行，Ctrl+Enter 或左侧发送按钮发送，右上角显示目标。“查看”还可隐藏会话提示栏、快速命令栏等区域。状态栏显示尺寸与光标行列，点击会话数也能切换目标。F11 进入纯终端全屏，Esc 或 F11 退出。工具栏“设置”或 Ctrl+, 调整字号与配色，保存后重启保留。浏览器预览的设置仅本次运行有效。
+打开 `build\MITshell.exe`。「新建 SSH 会话」打开空白属性。标签栏「＋」打开会话管理器，可选择已有配置。连接成功后按会话名称创建标签。地址下拉或“文件 → 已打开的会话”切换目标。Ctrl+Shift+D 切换拆分，工具栏或“窗口”菜单可选方向。每格有自己的标签、＋按钮与下拉列表。“查看 → 撰写窗格”展开编辑器，Enter 换行，Ctrl+Enter 或左侧发送按钮发送，右上角显示目标。“查看”还可隐藏会话提示栏、快速命令栏等区域。状态栏显示尺寸与光标行列，点击会话数也能切换目标。F11 进入纯终端全屏，Esc 或 F11 退出。工具栏“设置”或 Ctrl+, 调整字号与配色，保存后重启保留。
+
+### P5 字符集与可读性
+
+「文件 → SSH 会话管理器」选择 UTF-8、GBK、GB18030、Big5 或 Shift_JIS，展开「终端显示与关键词高亮」保存会话样式。编码在新连接生效。当前标签可通过「查看 → 当前终端显示」单独调整。Ctrl+Shift+F 查找终端文本，Enter / Shift+Enter 前后定位，Esc 关闭。
 
 ### P3 快速命令与撰写
 
@@ -22,7 +42,7 @@
 
 以下示例假定项目目录为 `D:\code\MITshell`。Windows 使用 WebView2。基线在 Node.js 24、npm 11、Go 1.27 环境构建，Go 模块最低版本见 go.mod。脚本直接用 Go 构建桌面入口，不需要全局 Wails CLI。
 
-应用图标统一取自根目录 `logo.svg`。`check.cmd Build` 首次生成图标或标识变化时用本机 Chrome 离线渲染，复用 `build/logo.ico` 缓存。桌面编译使用 Windows SDK 的 `rc.exe` 和 .NET Framework 的 `cvtres.exe` 嵌入多尺寸图标。
+应用图标统一取自根目录 `logo.svg`。`check.cmd Build` 首次生成图标或标识变化时用本机 Chrome 离线渲染，复用 `build/logo.ico` 缓存。桌面编译使用 Windows SDK 的 `rc.exe` 和 .NET Framework 的 `cvtres.exe` 嵌入多尺寸图标。未找到 SDK 时自动使用独立的 scripts/iconhelper Go 模块。打包需要 WiX 3.14.1，构建后运行 `powershell.exe -NoProfile -File scripts\package.ps1 -WixBin 'WiX 工具目录'`。新发行版应递增三段式 Version，保持 UpgradeCode 不变。
 
 ```powershell
 Set-Location -LiteralPath 'D:\code\MITshell'
@@ -30,7 +50,7 @@ Set-Location -LiteralPath 'D:\code\MITshell'
 .\build\MITshell.exe
 ```
 
-日常轻量检查运行 `.\check.cmd`。只预览前端可在安装依赖后运行 `npm.cmd --prefix frontend run dev`，访问命令输出的本机地址。浏览器入口使用 Web 回显；桌面入口使用 Go 回显。更换镜像或机器时保留 go.sum 与 package-lock.json。
+日常轻量检查运行 `.\check.cmd`。未加载桌面服务的网页只显示启动提示。模拟传输和内存设置仅供测试使用。更换镜像或机器时保留 go.sum 与 package-lock.json。
 
 ## 文档入口
 
@@ -49,6 +69,6 @@ Set-Location -LiteralPath 'D:\code\MITshell'
 ## 项目地图
 
 - frontend/src/core 包含独立的发送、按键、设置和工作区逻辑。adapters 负责宿主差异，App.vue 组装 components 下各区域，composables 连接动作与界面。
-- main.go 为 Windows 桌面入口。internal/session 持有独立于 Wails 的 Go 输入接口与回显实现。
+- main.go 为 Windows 桌面入口。internal/session 持有独立于 Wails 的 Go 输入接口与 SSH 会话管理。
 - contracts 保存跨语言共享样例。frontend/tests 与 Go 的测试文件验证两边的行为。
 - scripts/check.ps1 是检查与构建的执行入口。build、前端依赖与编译产物由本机生成，不纳入版本管理。

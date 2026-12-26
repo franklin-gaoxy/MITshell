@@ -12,13 +12,13 @@ const emit = defineEmits<{
   show: [title: string, anchor: HTMLElement, items: (Action | null)[]]
 }>()
 const groups: Action[][] = [
-  ['new-tab', 'sessions'], ['dup-tab', 'new-window'], ['settings'],
+  ['new-tab', 'ssh', 'sessions'], ['dup-tab', 'new-window'], ['settings'],
   ['copy', 'paste'], ['fullscreen'], ['keys', 'mouse', 'compose-pane', 'quick-bar'],
   ['split-right', 'split-down', 'merge'],
 ]
 // 分组箭头只列出已有动作，沿用主菜单的可用条件和焦点恢复。
 const more: Partial<Record<Action, { title: string; items: (Action | null)[] }>> = {
-  sessions: { title: '会话操作', items: ['new-tab', 'dup-tab', 'sessions', null, 'close-tab'] },
+  sessions: { title: '会话操作', items: ['new-tab', 'dup-tab', 'sessions', 'disconnect', 'reconnect', null, 'close-tab'] },
   settings: { title: '设置类别', items: ['settings', 'mouse', 'keys'] },
   'quick-bar': { title: '显示与隐藏', items: ['address', 'session-strip', 'status', null, 'compose-pane', 'quick-bar'] },
   merge: { title: '窗格布局', items: ['split', null, 'split-right', 'split-down', 'merge'] },

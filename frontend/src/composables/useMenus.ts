@@ -77,7 +77,7 @@ export function useMenus(run: (action: Action, id?: Id) => void) {
     window.removeEventListener('resize', dismiss)
   })
   // 标签右键不预先切换活动终端。
-  function tabContext(e: MouseEvent, id: Id) { context(e, id, ['new-tab', 'dup-tab', null, 'close-tab']) }
+  function tabContext(e: MouseEvent, id: Id) { context(e, id, ['new-tab', 'dup-tab', 'logs', 'disconnect', 'reconnect', null, 'close-tab']) }
   return { popup, menu, showMenu, tabContext,
     openContext: context, select, handleKey }
 }

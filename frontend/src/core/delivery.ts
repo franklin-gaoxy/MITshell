@@ -2,16 +2,16 @@ import { createDispatcher, type Intent, type Transport, type Confirm } from './s
 
 // 在队列真正写入时检查会话。绑定稳定运行 ID，排队期间关闭的目标不能被替换。
 export function createDelivery(port: Transport, confirm: Confirm, live: (id: string) => boolean,
-  write: (id: string, text: string) => void) {
+  write?: (id: string, text: string) => void) {
   const dispatch = createDispatcher({
-    // 每个目标独立回显，慢目标不阻塞其他目标的输出。
+    // 每个目标独立校验回执，慢目标不阻塞其他目标的输出。
     async send(input) {
       const id = input.sessionId
       if (!live(id)) throw new Error('会话已关闭')
       const reply = await port.send(input)
       if (reply.sessionId !== id) throw new Error('回执目标不匹配')
       if (!live(id)) throw new Error('回执到达前会话已关闭')
-      write(id, reply.output)
+      write?.(id, reply.output)
       return reply
     },
   }, confirm)

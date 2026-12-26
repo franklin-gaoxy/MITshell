@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { commandColor } from '../../core/style'
 import { usePreferences } from '../../core/settings'
 import { modes, type Command } from '../../core/commands'
 import Icon from '../common/Icon.vue'
@@ -30,7 +31,7 @@ function scroll(event: WheelEvent) {
       <option v-for="(g, i) in prefs.groups" :key="i" :value="i">{{ g.name }}</option>
     </select>
     <div class="command-buttons" @wheel="scroll" @mousedown.prevent>
-      <button v-for="(cmd, i) in buttons" :key="i" :style="{ color: cmd.color }"
+      <button v-for="(cmd, i) in buttons" :key="i" :style="{ color: commandColor(cmd.color, prefs.activeStyle) }"
         :title="[cmd.label, modes[cmd.mode], cmd.shortcut, cmd.mode === 'fill' ? '' : '右键选择发送目标'].filter(Boolean).join('　')"
         @click="emit('quick', cmd)" @contextmenu.prevent="cmd.mode === 'fill' ? emit('manage') : emit('quick', cmd, true)">
         <Icon name="command" /><span>{{ cmd.label }}</span>

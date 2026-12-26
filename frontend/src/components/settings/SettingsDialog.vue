@@ -2,7 +2,9 @@
 import { computed, ref } from 'vue'
 import { actionTable, actions, type Action } from '../../core/actions'
 import { chordConflicts, defaultChord, formatChord, parseChord } from '../../core/keys'
-import { defaults, themes, rightClickModes, settingsError, usePreferences } from '../../core/settings'
+import { fonts, terminalThemes } from '../../core/display'
+import DisplayPreview from '../terminal/DisplayPreview.vue'
+import { defaults, rightClickModes, settingsError, usePreferences } from '../../core/settings'
 import DialogFrame from '../common/DialogFrame.vue'
 
 const emit = defineEmits<{ save: [] }>()
@@ -22,23 +24,25 @@ const keyError = ref('')
 
 // 保存前校验整个编辑副本。
 const error = computed(() => prefs.draft === null ? '' : settingsError(prefs.draft))
-// 数字字段未填写时展示默认字号。
-const sizeValue = computed(() => typeof prefs.draft?.fontSize === 'number' ? prefs.draft.fontSize : defaults.fontSize)
 // 说明高版本设置不可覆盖。
 const readOnlyNote = computed(() => prefs.readOnly ? '设置来自更新版本的程序，仅读取，保存已禁用。' : '')
 // 读取草稿中的用户键位覆盖。
 const keysOf = computed<Record<string, string>>(() => (prefs.draft?.keyBindings ?? {}) as Record<string, string>)
 
 // 保留无效数值交由校验提示。
-function setSize(e: Event) {
-  if (prefs.draft === null) return
+const clearedNumber = ref('')
+function setNumber(key: 'fontSize' | 'lineHeight', e: Event) {
+  if (!prefs.draft) return
   const v = (e.target as HTMLInputElement).valueAsNumber
-  if (Number.isNaN(v)) delete prefs.draft.fontSize
-  else prefs.draft.fontSize = v
+  clearedNumber.value = Number.isNaN(v) ? key : ''
+  if (Number.isNaN(v)) delete prefs.draft[key]
+  else prefs.draft[key] = v
 }
-// 只修改终端主题预览。
-function setTheme(theme: 'night' | 'paper') {
-  if (prefs.draft !== null) prefs.draft.theme = theme
+function setChoice(key: 'fontFamily' | 'theme', e: Event) {
+  if (!prefs.draft) return
+  const value = (e.target as HTMLSelectElement).value
+  if (value) prefs.draft[key] = value
+  else delete prefs.draft[key]
 }
 // 更新发送成功后的清空偏好。
 function setClear(e: Event) {
@@ -120,23 +124,35 @@ function recordKey(e: KeyboardEvent) {
           <fieldset>
             <legend>终端显示</legend>
             <label class="row">
-              <span class="label">字号</span>
-              <input autofocus type="number" min="8" max="48" step="1" :value="sizeValue" @input="setSize">
-              <small>8 ～ 48 像素，即时预览</small>
+              <span class="label">等宽字体</span>
+              <select aria-label="等宽字体" :value="prefs.preview.fontFamily" @change="setChoice('fontFamily', $event)">
+                <option v-for="name in fonts" :key="name">{{ name }}</option>
+              </select>
+              <small>需在本机安装</small>
             </label>
-            <div class="row">
+            <label class="row">
+              <span class="label">字号</span>
+              <input autofocus aria-label="字号" type="number" min="8" max="48" step="1"
+                :value="clearedNumber === 'fontSize' ? '' : prefs.draft?.fontSize ?? defaults.fontSize" @blur="clearedNumber = ''" @input="setNumber('fontSize', $event)">
+              <small>8 ～ 48 像素</small>
+            </label>
+            <label class="row">
+              <span class="label">行间距</span>
+              <input aria-label="行间距" type="number" min="1" max="3" step="0.01"
+                :value="clearedNumber === 'lineHeight' ? '' : prefs.draft?.lineHeight ?? defaults.lineHeight" @blur="clearedNumber = ''" @input="setNumber('lineHeight', $event)">
+              <small>1 ～ 3 倍，默认 1.04</small>
+            </label>
+            <label class="row">
               <span class="label">配色方案</span>
-              <label><input type="radio" name="theme" :checked="prefs.preview.theme === 'night'" @change="setTheme('night')">夜间</label>
-              <label><input type="radio" name="theme" :checked="prefs.preview.theme === 'paper'" @change="setTheme('paper')">纸面</label>
-            </div>
+              <select aria-label="配色方案" :value="prefs.draft?.theme ?? ''" @change="setChoice('theme', $event)">
+                <option value="">跟随风格</option>
+                <option v-for="(label, id) in terminalThemes" :key="id" :value="id">{{ label }}</option>
+              </select>
+            </label>
           </fieldset>
           <fieldset class="sample-group">
             <legend>预览</legend>
-            <div class="sample" :style="{ background: themes[prefs.preview.theme].background,
-            color: themes[prefs.preview.theme].foreground, fontSize: prefs.preview.fontSize + 'px' }">
-              MITshell　终端预览　0123456789<br>
-              [local]$ <i :style="{ background: themes[prefs.preview.theme].cursor }"></i>
-            </div>
+            <DisplayPreview />
           </fieldset>
           <fieldset>
             <legend>撰写窗格</legend>

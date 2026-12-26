@@ -1,11 +1,17 @@
-import { groupError, examples, copyGroups, type Group } from './commands'
+import { validFont, validLineHeight, validSize, validTheme, type FontName, type TerminalTheme } from './display'
+import { preset, styleError, styleId, type CustomStyle, type StyleId } from './style'
+import { logError } from './logging'
+import { profilesError } from './ssh'
+import { groupError, emptyGroups, copyGroups, type Group } from './commands'
 import { defineStore } from 'pinia'
 import { actionTable, actions, type Action } from './actions'
 import { chordConflicts, parseChord, type KeyBindings } from './keys'
 
 export const defaults = Object.freeze({
   fontSize: 16 as number,
-  theme: 'night' as 'night' | 'paper',
+  fontFamily: 'Consolas' as FontName,
+  lineHeight: 1.04 as number,
+  theme: 'white' as TerminalTheme,
   scrollback: 3000 as number,
   clearAfterSend: false as boolean,
   copyOnSelect: false as boolean, // 选中终端文字后自动写入剪贴板
@@ -20,8 +26,9 @@ export const rightClickModes: Readonly<Record<RightClick, string>> = {
 export type Preferences = typeof defaults
 export type ThemeName = Preferences['theme']
 
-// 终端配色方案：界面外框固定为 Xshell 式浅色，这里只切换终端区。
+// 显式保存的终端配色优先，未指定时按界面明暗选择。
 export const themes: Readonly<Record<ThemeName, Record<string, string>>> = {
+  white: { background: '#ffffff', foreground: '#14181f', cursor: '#006dcc', cursorAccent: '#ffffff', selectionBackground: '#bfdeff' },
   night: { background: '#000000', foreground: '#ffffff', cursor: '#00dc34', selectionBackground: '#264f78' },
   paper: { background: '#f6f3ea', foreground: '#33352f', cursor: '#1f8f6b', selectionBackground: '#c9dcd2' },
 }
@@ -30,11 +37,20 @@ type Layer = Record<string, unknown>
 
 export function resolveSettings(...layers: unknown[]): Preferences {
   const next = { ...defaults }
+  let explicitTheme = false
   for (const layer of layers) {
     if (!layer || typeof layer !== 'object') continue
     const p = layer as Layer
-    if (typeof p.fontSize === 'number' && Number.isInteger(p.fontSize) && p.fontSize >= 8 && p.fontSize <= 48) next.fontSize = p.fontSize
-    if (p.theme === 'night' || p.theme === 'paper') next.theme = p.theme
+    if (validFont(p.fontFamily)) next.fontFamily = p.fontFamily
+    if (validSize(p.fontSize)) next.fontSize = p.fontSize
+    if (validLineHeight(p.lineHeight)) next.lineHeight = p.lineHeight
+    if (validTheme(p.theme)) {
+      next.theme = p.theme
+      explicitTheme = true
+    } else if (!explicitTheme && styleId(p.uiStyle)) {
+      const dark = p.uiStyle === 'dark' || (p.uiStyle === 'custom' && (p.customStyle as CustomStyle | undefined)?.base === 'dark')
+      next.theme = dark ? 'night' : 'white'
+    }
     if (typeof p.scrollback === 'number' && Number.isInteger(p.scrollback) && p.scrollback >= 0 && p.scrollback <= 100000) next.scrollback = p.scrollback
     if (typeof p.clearAfterSend === 'boolean') next.clearAfterSend = p.clearAfterSend
     if (typeof p.copyOnSelect === 'boolean') next.copyOnSelect = p.copyOnSelect
@@ -66,8 +82,10 @@ export function settingsError(layer: unknown): string {
   const p = layer as Layer
   if ('sharedDraft' in p && typeof p.sharedDraft !== 'boolean') return '共享草稿需为开关值'
   if ('composeHeight' in p && !validHeight(p.composeHeight)) return '撰写高度超出范围'
-  if ('fontSize' in p && !(typeof p.fontSize === 'number' && Number.isInteger(p.fontSize) && p.fontSize >= 8 && p.fontSize <= 48)) return '字号需为 8～48 的整数'
-  if ('theme' in p && !(p.theme === 'night' || p.theme === 'paper')) return '主题只能是 night 或 paper'
+  if ('fontFamily' in p && !validFont(p.fontFamily)) return '终端字体无效'
+  if ('lineHeight' in p && !validLineHeight(p.lineHeight)) return '行间距应为 1～3 倍，最多两位小数'
+  if ('fontSize' in p && !validSize(p.fontSize)) return '字号需为 8～48 的整数'
+  if ('theme' in p && !validTheme(p.theme)) return '终端主题无效'
   if ('scrollback' in p && !(typeof p.scrollback === 'number' && Number.isInteger(p.scrollback) && p.scrollback >= 0 && p.scrollback <= 100000)) return '历史行数需为 0～100000 的整数'
   if ('clearAfterSend' in p && typeof p.clearAfterSend !== 'boolean') return '发送后清空需为开关值'
   if ('copyOnSelect' in p && typeof p.copyOnSelect !== 'boolean') return '选中自动复制需为开关值'
@@ -90,6 +108,20 @@ export function settingsError(layer: unknown): string {
       accepted[def.id] = v
     }
   }
+  if ('uiStyle' in p && !styleId(p.uiStyle)) return '界面风格无效'
+  if ('customStyle' in p || p.uiStyle === 'custom') {
+    const error = styleError(p.customStyle)
+    if (error) return error
+  }
+  if ('showSessionsOnStartup' in p && typeof p.showSessionsOnStartup !== 'boolean') return '启动选项需为开关值'
+  if ('logging' in p) {
+    const error = logError(p.logging)
+    if (error) return error
+  }
+  if ('profiles' in p) {
+    const error = profilesError(p.profiles)
+    if (error) return error
+  }
   if ('quickGroups' in p) return groupError(p.quickGroups, resolveSettings(p).keyBindings)
   return ''
 }
@@ -107,6 +139,20 @@ export interface PreferencesPort {
   save(global: Record<string, unknown>): Promise<void>
 }
 
+// 旧版可能已将新查找键分配给动作或命令。保留原键位，查找仍可从菜单打开。
+function preserveShortcuts(layer: Layer): Layer {
+  const keys = layer.keyBindings && typeof layer.keyBindings === 'object' ? layer.keyBindings as KeyBindings : {}
+  if ('find' in keys) return layer
+  const usesFind = (value: unknown) => {
+    const chord = typeof value === 'string' && parseChord(value)
+    return chord && chord.ctrl && chord.shift && chord.key === 'f'
+  }
+  const groups = layer.quickGroups
+  const occupied = Object.values(keys).some(usesFind) || (Array.isArray(groups) &&
+    groups.some(g => Array.isArray(g?.items) && g.items.some((item: { shortcut?: unknown }) => usesFind(item?.shortcut))))
+  return occupied ? { ...layer, keyBindings: { find: '', ...keys } } : layer
+}
+
 export const usePreferences = defineStore('preferences', {
   state: () => ({
     saved: {} as Record<string, unknown>, // 已持久化的显式覆盖项
@@ -117,6 +163,12 @@ export const usePreferences = defineStore('preferences', {
     draft: null as Record<string, unknown> | null, // null 表示未打开；打开后为完整编辑副本
   }),
   getters: {
+    uiStyle: (state): StyleId => styleId(state.saved.uiStyle) ? state.saved.uiStyle : 'default',
+    customStyle: (state) => state.saved.customStyle as CustomStyle | undefined,
+    activeStyle(): CustomStyle | undefined {
+      if (this.uiStyle === 'custom') return this.customStyle
+      if (this.uiStyle !== 'default') return preset(this.uiStyle)
+    },
     // 预览只看编辑副本；未打开时与生效值一致，生效值始终来自已保存层。
     effective: state => resolveSettings(state.saved),
     preview: state => state.draft === null ? resolveSettings(state.saved) : resolveSettings(state.draft),
@@ -128,7 +180,7 @@ export const usePreferences = defineStore('preferences', {
     // 旧版没有命令字段。损坏数据不注册任何快捷键。
     groups(state): Group[] {
       const data = state.saved.quickGroups
-      if (data === undefined) return examples()
+      if (data === undefined) return emptyGroups()
       return groupError(data, resolveSettings(state.saved).keyBindings) ? [] : copyGroups(data as Group[])
     },
   },
@@ -136,7 +188,13 @@ export const usePreferences = defineStore('preferences', {
     async load(port: PreferencesPort) {
       try {
         const { global, notice, readOnly } = await port.load()
-        if (global && typeof global === 'object') this.saved = { ...global }
+        if (global && typeof global === 'object') this.saved = preserveShortcuts({ ...global })
+        if (!validFont(this.saved.fontFamily)) delete this.saved.fontFamily
+        if (!validLineHeight(this.saved.lineHeight)) delete this.saved.lineHeight
+        if (styleError(this.saved.customStyle)) delete this.saved.customStyle
+        if (!styleId(this.saved.uiStyle) || (this.saved.uiStyle === 'custom' && !this.saved.customStyle)) delete this.saved.uiStyle
+        if (typeof this.saved.showSessionsOnStartup !== 'boolean') delete this.saved.showSessionsOnStartup
+        if ('logging' in this.saved && logError(this.saved.logging)) delete this.saved.logging
         this.readOnly = !!readOnly
         this.notice = notice ?? ''
       } catch (err) {
@@ -177,7 +235,11 @@ export const usePreferences = defineStore('preferences', {
     cancel() { if (this.saving) return; this.draft = null; this.notice = '' },
     // 恢复偏好不删除用户创建的命令集合。
     reset() {
-      if (this.draft !== null) this.draft = 'quickGroups' in this.saved ? { quickGroups: this.saved.quickGroups } : {}
+      if (this.draft !== null) {
+        this.draft = {}
+        for (const key of ['quickGroups', 'profiles', 'customStyle']) if (key in this.saved) this.draft[key] = this.saved[key]
+        this.draft = preserveShortcuts(this.draft)
+      }
     },
   },
 })

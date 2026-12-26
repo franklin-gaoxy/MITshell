@@ -1,6 +1,9 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Terminal } from '@xterm/xterm'
+import { resolveDisplay } from '../../core/display'
+import { useHighlights } from '../../composables/useHighlights'
+import FindBar from './FindBar.vue'
 import Icon from '../common/Icon.vue'
 import { FitAddon } from '@xterm/addon-fit'
 import { themes, usePreferences } from '../../core/settings'
@@ -19,10 +22,12 @@ const ws = useWorkspace()
 const prefs = usePreferences()
 const mount = ref<HTMLElement>()
 const fit = new FitAddon()
+const display = computed(() => resolveDisplay(ws.session(id)?.display, prefs.preview))
 const term = new Terminal({
-  fontFamily: 'Consolas, "Microsoft YaHei", monospace', fontSize: prefs.preview.fontSize,
-  lineHeight: 1.04, scrollback: prefs.preview.scrollback, cursorBlink: true, cursorStyle: 'block', cursorInactiveStyle: 'outline',
-  wordSeparator: prefs.preview.wordSeparator, theme: { ...themes[prefs.preview.theme] },
+  allowProposedApi: true, fontFamily: display.value.fontFamily, fontSize: display.value.fontSize,
+  lineHeight: display.value.lineHeight, minimumContrastRatio: display.value.theme === 'white' ? 4.5 : 1,
+  scrollback: prefs.preview.scrollback, cursorBlink: true, cursorStyle: 'block', cursorInactiveStyle: 'outline',
+  wordSeparator: prefs.preview.wordSeparator, theme: { ...themes[display.value.theme] },
 })
 // 隐藏窗格不参与测量，重新显示后由 ResizeObserver 恢复行列数。
 function refit() {
@@ -35,10 +40,22 @@ function scrollLine(lines: number) {
   term.scrollLines(lines)
 }
 const observer = new ResizeObserver(refit)
-watch(() => prefs.preview.fontSize, size => { term.options.fontSize = size; refit() })
-watch(() => prefs.preview.theme, theme => { term.options.theme = { ...themes[theme] } })
+useHighlights(term, () => display.value.keywords)
+watch(() => display.value.fontFamily, font => { term.options.fontFamily = font; refit() })
+watch(() => display.value.fontSize, size => { term.options.fontSize = size; refit() })
+watch(() => display.value.lineHeight, height => { term.options.lineHeight = height; refit() })
+watch(() => display.value.theme, theme => {
+  term.options.theme = { ...themes[theme] }
+  term.options.minimumContrastRatio = theme === 'white' ? 4.5 : 1
+})
 watch(() => prefs.preview.wordSeparator, value => { term.options.wordSeparator = value })
 
+function paste(event: ClipboardEvent) {
+  if ((event.target as HTMLElement).closest('.terminal-find')) return
+  event.preventDefault()
+  event.stopPropagation()
+  emit('send', id, { source: 'paste', text: event.clipboardData?.getData('text/plain') ?? '' })
+}
 onMounted(() => {
   term.loadAddon(fit)
   term.open(mount.value!)
@@ -49,13 +66,10 @@ onMounted(() => {
   term.onResize(() => emit('change', id))
   term.onSelectionChange(() => {
     emit('change', id)
-    if (!prefs.preview.copyOnSelect) return
+    if (ws.finding === id || !prefs.preview.copyOnSelect) return
     const text = term.getSelection()
     if (text) void navigator.clipboard?.writeText(text).catch(err => emit('error', err))
   })
-  term.writeln('MITshell  ·  ' + ws.name(id) + '  ·  本地回显')
-  term.writeln('未连接服务器，输入不会执行。\r\n')
-  term.write('[local://' + id + ']$ ')
 })
 onBeforeUnmount(() => {
   observer.disconnect()
@@ -67,8 +81,9 @@ onBeforeUnmount(() => {
 <template>
   <article class="terminal-pane" :class="{ history: prefs.preview.scrollback > 0 }"
     :data-session="id" :aria-label="ws.name(id)" @pointerdown="ws.focus(id)" @focusin="ws.focus(id)"
-    @paste.capture.stop.prevent="emit('send', id, { source: 'paste', text: $event.clipboardData?.getData('text/plain') ?? '' })"
+    @paste.capture="paste" :style="{ '--terminal-bg': themes[display.theme].background, '--terminal-fg': themes[display.theme].foreground }"
     @contextmenu.prevent="emit('context', $event, id)">
+    <FindBar v-if="ws.finding === id" :term="term" @close="ws.finding = ''" />
     <div ref="mount" class="term"></div>
     <div v-if="!ws.fullscreen && prefs.preview.scrollback" class="scroll-buttons" @mousedown.prevent>
       <button tabindex="-1" aria-label="向上滚动一行" @click="scrollLine(-1)"><Icon name="expand" /></button>

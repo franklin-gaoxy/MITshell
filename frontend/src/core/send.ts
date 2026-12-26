@@ -16,8 +16,17 @@ export type Confirm = (targets: readonly string[], multiline: boolean, text: str
 // Each session owns its own queue. Nothing inside an await reads the active pane.
 export function createDispatcher(port: Transport, confirm: Confirm) {
   const tails = new Map<string, Promise<void>>()
+  const queues = new Map<string, { count: number; bytes: number }>()
+  const encoder = new TextEncoder()
   function enqueue(input: Input) {
     const id = input.sessionId
+    const queue = queues.get(id) ?? { count: 0, bytes: 0 }
+    const bytes = encoder.encode(input.text).length
+    if (queue.count >= 256 || queue.bytes + bytes > 1024 * 1024)
+      return Promise.reject(new Error('发送队列已满或内容超过 1 MiB，本次输入未发送'))
+    queue.count++
+    queue.bytes += bytes
+    queues.set(id, queue)
     const pending = (tails.get(id) ?? Promise.resolve()).then(async () => {
       const reply = await port.send(input)
       if (reply.sessionId !== id) throw new Error('回执目标不匹配')
@@ -25,7 +34,12 @@ export function createDispatcher(port: Transport, confirm: Confirm) {
     })
     const tail = pending.then(() => {}, () => {})
     tails.set(id, tail)
-    void tail.then(() => { if (tails.get(id) === tail) tails.delete(id) })
+    void tail.then(() => {
+      queue.bytes -= bytes
+      queue.count--
+      if (!queue.count) queues.delete(id)
+      if (tails.get(id) === tail) tails.delete(id)
+    })
     return pending
   }
   return async function dispatch(intent: Intent) {

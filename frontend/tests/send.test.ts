@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import fixture from '../../contracts/input.v1.json'
 import { createDispatcher, type Input } from '../src/core/send'
-import { preview } from '../src/adapters/host'
+import { preview } from './fixtures'
 
 function harness(yes = true) {
   const send = vi.fn(preview.send)

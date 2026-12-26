@@ -40,7 +40,7 @@
 }
 .command-body { flex: 1; overflow: auto; padding: 10px 12px }
 .command-row { display: flex; align-items: center; gap: var(--gap); white-space: nowrap }
-.command-row button { background: #e1e1e1; border-color: var(--edge); padding-inline: var(--inset); height: var(--button) }
+.command-row button { background: var(--skin-button, #e1e1e1); border-color: var(--edge); padding-inline: var(--inset); height: var(--button) }
 .command-row :is(input[type=text], input[type=search], select) { flex: 1; min-width: 0; width: 0 }
 .command-row input[type=color] { width: 42px; padding: 0 2px }
 .manager-grid {

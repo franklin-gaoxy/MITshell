@@ -4,13 +4,12 @@
 
 ```text
 App.vue → components · xterm.js / CodeMirror / Pinia 工作区
-    ↓  composables/useShell、useMenus、useCommands
+    ↓  composables/useShell、useMenus、useCommands、useSSH
     ↓  交互意图
 core/keys.ts    core/settings.ts    core/workspace.ts
     ↓
 core/delivery.ts → core/send.ts →  Transport.send(Input)  →  Receipt
-                     ├─ Web 回显，测试与浏览器开发
-                     └─ adapters/host.ts → Wails Bridge → Go session.Transport → Echo
+                     └─ adapters/host.ts → Wails Bridge → Go session.Manager → SSH PTY
 ```
 
 应用以 Windows 桌面为首个目标。Vue 负责界面，xterm.js 处理终端控制序列，CodeMirror 6 管理文本编辑与撤销栈。终端和编辑器对象由视图管理，不进入可序列化的 Pinia 状态。窗口生命周期由宿主管理。当前 Go 入口仅在 desktop 构建标签下编译。Go 单测可在没有前端产物时执行。
@@ -23,19 +22,27 @@ core/delivery.ts → core/send.ts →  Transport.send(Input)  →  Receipt
 | 宿主 | createHost 提供 transport、name、fullscreen | 单列 WindowPort、ClipboardPort 与管理独立窗口的能力标记 |
 | 设置 | resolveSettings 和 PreferencesPort.load/save | 按 profileId 读写覆盖项 |
 | 连接 | 预览初始两个 ID，新增会话使用递增 ID | SessionPort.open/duplicate/resize/close/subscribe，输出流与回执分离 |
-| [AI 自动化](AI_TOOLS.md) | 本地 MCP stdio → internal/automation.Service → 独立 SSH exec，无需 WebView | 接入 GUI 时提取共用的主机校验和连接策略，保留会话隔离 |
+| [AI 自动化](AI_TOOLS.md) | 本地 MCP stdio → internal/automation.Service → 独立 SSH exec，无需 WebView | 共享 internal/sshpolicy 密钥算法顺序，分别管理信任记录，保留会话隔离 |
 | 敏感数据 | 无凭据 | 仅后端持凭据，前端接触凭据引用和授权结果 |
 
-切换步骤为实现等价的输入、输出、错误和窗口行为，注册到 createHost，跑共享样例及路由测试，再做单窗与两窗冒烟。只有宿主适配器和构建入口可依赖具体绑定。真实桌面桥不可用时，正式版须明确报错，禁止自动把真实连接伪装成回显。P0 仅供预览，底栏显示 Go 或 Web。
+切换步骤为实现等价的输入、输出、错误和窗口行为，注册到 createHost，跑共享样例及路由测试，再做单窗与两窗冒烟。只有宿主适配器和构建入口可依赖具体绑定。真实桌面桥不可用时，正式版须明确报错，禁止自动把真实连接伪装成回显。前端 fixtures 和 Go Echo 仅在离线测试中加载。
 
 ## 对象寿命与所有权
 
-- 每个窗口一个 useCommands，维护一次性选择与内存历史。ComposePane 保留每个会话及共享文档的 EditorState，快照中的原文、选区与目标在确认期间固定。只有保存的命令定义与界面偏好进入 PreferencesPort。createDelivery 包装统一队列，在发出与接收时检查存活，逐目标回显。
+- 每个窗口一个 useCommands，维护一次性选择与内存历史。ComposePane 保留每个会话及共享文档的 EditorState，快照中的原文、选区与目标在确认期间固定。只有保存的会话属性、命令定义与界面偏好进入 PreferencesPort。createDelivery 包装统一队列，在发出与接收时检查存活，逐目标核对回执。
 
 - profileId 是保存的连接配置。另存仅复制非敏感配置和用户明确允许的引用。sessionId 是一次独立运行的会话。复制当前会话打开新 Shell，独立光标、日志、转码器、草稿与滚动记录。
 - windowId 表示系统顶层窗口，paneId 表示分屏区域。每个区域有一组标签和活动标签。每个终端只由一个区域持有。移动标签迁移所属关系，不重新连接。焦点从编辑器切到菜单时保留最近的终端目标。P2.5 用 Session.pane 表示窗格位置，groups 派生组内标签，panes 保存各格的可见会话 ID。位置仅用于布局。SplitPane 按运行会话 ID 保留外层节点，TerminalTabs 可随显示状态切换，TerminalView 仅在关闭会话或窗口时释放。
 - 每个连接代次有独立标识。断线或关闭后，停止接收新输入，取消未确认请求，清理监听、计时器、流、文件和终端；旧代次到达的输出直接丢弃。共享连接仅最后一个通道关闭时释放。
 - 全屏只是展示状态。层级按窗口 → 拆分树 → 窗格 → 标签 → 运行会话组织，不能用布尔 split 长期代替布局树。持久化仅保存布局和配置引用，启动后不得自动重放命令。
+
+## P5 编码与显示
+
+internal/session/charset.go 使用 x/text 的编码器与独立流式读取器，按 PTY 隔离。前端 core/display.ts 解析显示覆盖及宽字符列，useHighlights 只给当前视口注册 xterm 装饰。FindBar 使用 @xterm/addon-search，关闭时释放搜索实例。MCP 输出协议不变。
+
+## P6 输出与可靠性
+
+session.Manager 在每个连接上仅允许一个 Read，最多 32 KiB。xterm 消费回调再拉下一块。io.Pipe 无额外排队，SSH 通道自身的流量控制限制未消费数据。原始日志在解码前截取，文本日志在解码后写入，每个连接独立同步写盘，慢盘会降低该会话读取速度。写入或轮转失败通过 log-failed 事件通知并停记。发送队列按目标分别计算未完成请求与 UTF-8 字节。
 
 ## 输出与性能设计（P4 起）
 

@@ -4,7 +4,8 @@ export type Focus = 'terminal' | 'composer' | 'field' | 'dialog'
 export type Action = 'copy' | 'paste' | 'submit' | 'fullscreen' | 'split' | 'settings'
   | 'new-tab' | 'dup-tab' | 'close-tab' | 'split-down' | 'merge' | 'new-window'
   | 'split-right' | 'quick-bar' | 'compose-pane' | 'about' | 'quit'
-  | 'sessions' | 'toolbar' | 'address' | 'status' | 'session-strip' | 'mouse' | 'keys'
+  | 'logs' | 'find' | 'display' | 'ssh' | 'disconnect' | 'reconnect' | 'sessions' | 'toolbar' | 'address' | 'status' | 'session-strip' | 'mouse' | 'keys'
+  | 'style-default' | 'style-light' | 'style-dark' | 'style-custom' | 'style-edit' | 'style-import'
   | 'manage-commands' | 'history' | 'send-selection' | 'send-to'
 
 // selected：终端有选区才可用；fullscreen-only：仅在纯终端全屏中生效。
@@ -30,6 +31,8 @@ export const actionTable: readonly ActionDef[] = [
     bindings: [{ key: 'c', ctrl: true, shift: false, scopes: ['terminal'], when: 'selected' }] },
   { id: 'paste', label: '粘贴', hint: 'Ctrl+V',
     bindings: [{ key: 'v', ctrl: true, shift: false, scopes: ['terminal'] }] },
+  { id: 'find', label: '查找终端文本…', hint: 'Ctrl+Shift+F',
+    bindings: [{ key: 'f', ctrl: true, shift: true, scopes: ['terminal'] }] },
   { id: 'submit', label: '发送', hint: 'Ctrl+Enter',
     bindings: [{ key: 'enter', ctrl: true, shift: false, scopes: ['composer'] }] },
   { id: 'split', label: '切换拆分', hint: 'Ctrl+Shift+D',
@@ -39,8 +42,8 @@ export const actionTable: readonly ActionDef[] = [
   { id: 'settings', label: '设置', hint: 'Ctrl+,',
     bindings: [{ key: ',', ctrl: true, shift: false, scopes: ['terminal', 'composer'] }] },
   // 以下动作只从工具栏、菜单和标签栏触发，暂无默认键位，也不接受自定义键位。
-  { id: 'new-tab', label: '新建标签', hint: '', bindings: [] },
-  { id: 'dup-tab', label: '复制标签', hint: '', bindings: [] },
+  { id: 'new-tab', label: '新建 SSH 会话…', hint: '', bindings: [] },
+  { id: 'dup-tab', label: '复制 SSH 连接…', hint: '', bindings: [] },
   { id: 'close-tab', label: '关闭标签', hint: '', bindings: [] },
   { id: 'split-down', label: '向下拆分', hint: '', bindings: [] },
   { id: 'merge', label: '取消拆分', hint: '', bindings: [] },
@@ -48,7 +51,18 @@ export const actionTable: readonly ActionDef[] = [
   { id: 'split-right', label: '向右拆分', hint: '', bindings: [] },
   { id: 'quick-bar', label: '快速命令栏', hint: '', bindings: [] },
   { id: 'compose-pane', label: '撰写窗格', hint: '', bindings: [] },
+  { id: 'style-default', label: '默认', hint: '', bindings: [] },
+  { id: 'style-light', label: '浅色', hint: '', bindings: [] },
+  { id: 'style-dark', label: '深色', hint: '', bindings: [] },
+  { id: 'style-custom', label: '自定义', hint: '', bindings: [] },
+  { id: 'style-edit', label: '编辑风格…', hint: '', bindings: [] },
+  { id: 'style-import', label: '导入风格…', hint: '', bindings: [] },
   { id: 'about', label: '关于 MITshell', hint: '', bindings: [] },
+  { id: 'logs', label: '会话日志…', hint: '', bindings: [] },
+  { id: 'display', label: '当前终端显示…', hint: '', bindings: [] },
+  { id: 'ssh', label: 'SSH 会话管理器…', hint: '', bindings: [] },
+  { id: 'disconnect', label: '断开 SSH 连接', hint: '', bindings: [] },
+  { id: 'reconnect', label: '重新连接…', hint: '', bindings: [] },
   { id: 'sessions', label: '已打开的会话…', hint: '', bindings: [] },
   { id: 'toolbar', label: '工具栏', hint: '', bindings: [] },
   { id: 'address', label: '地址栏', hint: '', bindings: [] },

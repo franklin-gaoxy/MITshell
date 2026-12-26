@@ -20,12 +20,12 @@ dialog footer button, .row button {
   height: 27px;
   padding: 0 var(--inset);
   border-color: var(--edge);
-  background: #e1e1e1;
+  background: var(--skin-button, #e1e1e1);
 }
 dialog .primary { border: 2px solid var(--accent) }
 .message { padding: 16px; line-height: 1.7; white-space: pre-wrap; overflow: auto; overflow-wrap: anywhere }
 .message pre { white-space: pre-wrap; user-select: text; background: var(--paper); border: 1px solid var(--line); padding: var(--inset) }
-dialog.settings { width: min(796px, 96vw); height: min(490px, 94dvh) }
+dialog.settings { width: min(796px, 96vw); height: min(566px, 94dvh) }
 .settings-body { display: flex; flex: 1; min-height: 0; padding: 8px 12px; gap: 10px }
 .categories { flex: 0 0 clamp(128px, 18vw, 172px); display: flex; flex-direction: column; gap: 6px }
 .categories nav {
@@ -50,9 +50,9 @@ dialog.settings { width: min(796px, 96vw); height: min(490px, 94dvh) }
 .categories button:last-child::after { bottom: 50% }
 .categories button span { padding: 1px 3px }
 .categories button[aria-pressed=true] { background: transparent }
-.categories button[aria-pressed=true] span { background: var(--accent); color: white }
+.categories button[aria-pressed=true] span { background: var(--accent); color: var(--on-accent, white) }
 .settings-page { flex: 1; overflow: auto; min-width: 0; margin-top: 22px }
-.page-title { background: var(--paper); padding: 4px var(--inset); margin-bottom: var(--inset); color: #717171; font-weight: 600 }
+.page-title { background: var(--paper); padding: 4px var(--inset); margin-bottom: var(--inset); color: var(--skin-muted, #717171); font-weight: 600 }
 .settings footer { flex-direction: column; padding: 22px 0 0; gap: 12px; border: 0 }
 .settings footer button { width: 96px }
 .settings fieldset { margin: 0 0 10px; padding: 6px 12px 12px; border: 1px solid var(--line) }
@@ -72,11 +72,11 @@ dialog input:not([type=checkbox], [type=radio]), .settings select {
 .settings input[type=text] { flex: 1; min-width: 90px; font-family: var(--mono) }
 .settings small { display: block; margin-block: var(--gap) }
 .settings .warn { position: sticky; bottom: 0; background: var(--face); padding: var(--gap) }
-.settings .sample { font-family: var(--mono); line-height: 1.3; padding: var(--inset); overflow: hidden; white-space: nowrap }
-.settings .sample i { display: inline-block; width: 1ch; height: 1.15em; vertical-align: bottom }
+.settings-page fieldset { min-width: 0 }
+.settings-page select[aria-label] { min-width: 150px; background: var(--paper) }
 .settings .warn:empty { display: none }
 .settings input[type=number] { width: 98px }
-.settings select { background-color: #e1e1e1 }
+.settings select { background-color: var(--skin-button, #e1e1e1) }
 dialog.session-list { width: min(796px, 96vw); height: min(572px, 94dvh) }
 .session-search { display: flex; align-items: center; position: relative; margin: var(--inset) }
 .session-search input { margin-left: auto; width: 48% }
@@ -84,7 +84,7 @@ dialog.session-list { width: min(796px, 96vw); height: min(572px, 94dvh) }
 .session-search input[type=search] { padding-right: 24px }
 .session-table { flex: 1; overflow: auto; margin: 0 var(--inset); background: var(--paper); border: 1px solid var(--edge) }
 .session-table table { border-collapse: collapse; width: 100%; white-space: nowrap }
-.session-table th, .session-table td { height: calc(var(--item-h) - 3px); text-align: left; font-weight: 400; padding: 0 6px; border-right: 1px solid #e6ebef }
+.session-table th, .session-table td { height: calc(var(--item-h) - 3px); text-align: left; font-weight: 400; padding: 0 6px; border-right: 1px solid var(--skin-line, #e6ebef) }
 .session-table th { position: sticky; top: 0; background: var(--paper); border-bottom: 1px solid var(--line) }
 .session-table img { width: var(--icon); vertical-align: middle; margin-right: var(--gap) }
 .session-table tr:hover { background: var(--hover) }

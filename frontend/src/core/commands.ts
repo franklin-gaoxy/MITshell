@@ -11,13 +11,11 @@ export interface Command {
 export interface Group { name: string; items: Command[] }
 export interface HistoryEntry { text: string; execute: boolean; time: number }
 
-// 新建按钮默认只填入，已有四个回显示例保留原来的发送方式。
-export function newCommand(label = ''): Command {
-  return { label, text: label, mode: label ? 'run' : 'fill', color: '#11151b', shortcut: '' }
+export function newCommand(): Command {
+  return { label: '', text: '', mode: 'fill', color: '#11151b', shortcut: '' }
 }
-// 每次重置生成独立副本。
-export function examples(): Group[] {
-  return [{ name: '常用', items: ['pwd', 'ls -la', 'df -h', 'whoami'].map(newCommand) }]
+export function emptyGroups(): Group[] {
+  return [{ name: '常用', items: [] }]
 }
 // 阻止明显的凭据进入命令配置和内存历史。未知的敏感文本仍需用户选择不记录。
 export function sensitive(text: string) {
@@ -49,7 +47,7 @@ export function groupError(value: unknown, keys: KeyBindings = {}): string {
       if (!validCommandChord(chord)) return '请用 Ctrl+Shift 加 A～Y 或功能键 F1～F12'
       const name = formatChord(chord)
       if (shortcuts.has(name)) return name + ' 在其他命令中已使用'
-      if (chordConflicts(chord, 'manage-commands', keys).length || chordConflicts(chord, 'manage-commands').length)
+      if (chordConflicts(chord, 'manage-commands', keys).length || chordConflicts(chord, 'manage-commands', { find: '' }).length)
         return name + ' 与应用快捷键冲突'
       shortcuts.add(name)
     }

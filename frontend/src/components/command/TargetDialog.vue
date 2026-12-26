@@ -9,15 +9,16 @@ const emit = defineEmits<{ cancel: []; send: [ids: Id[], selected: boolean, ente
 const ws = useWorkspace()
 // 只列打开对话框时本窗口已存在的会话。新增标签不会悄悄加入。
 const choices = ws.sessions.map(/* 保存目标名称与 ID */ s => ({ id: s.id, name: s.name }))
+const live = (id: Id) => !!ws.session(id)?.connected
 const current = ws.active
-const ids = ref<Id[]>([current])
+const ids = ref<Id[]>(live(current) ? [current] : [])
 const selected = ref(!!props.request.selection)
 const enter = ref(props.request.execute)
 // 保留勾选顺序，失效项需用户明确处理。
-const invalid = computed(() => !ids.value.length || ids.value.some(/* 确认仍存在 */ id => ws.indexOf(id) < 0))
+const invalid = computed(() => !ids.value.length || ids.value.some(/* 确认仍存在 */ id => !live(id)))
 // 全选只包含仍存活的原窗口会话。
 function all() {
-  ids.value = choices.filter(/* 剔除已关闭项 */ s => ws.indexOf(s.id) >= 0).map(/* 记录运行 ID */ s => s.id)
+  ids.value = choices.filter(/* 剔除已关闭项 */ s => live(s.id)).map(/* 记录运行 ID */ s => s.id)
 }
 </script>
 
@@ -26,14 +27,14 @@ function all() {
     <div class="command-body">
       <div class="command-row">
         <b>本窗口 · 已选 {{ ids.length }} / {{ choices.length }}</b><span class="spacer" />
-        <button @click="ids = [current]">仅当前</button><button @click="all">全部</button>
+        <button :disabled="!live(current)" @click="ids = [current]">仅当前</button><button @click="all">全部</button>
         <button @click="ids = []">清空选择</button>
       </div>
       <div class="command-list">
         <label v-for="s in choices" :key="s.id" :class="{ picked: ids.includes(s.id) }">
-          <input type="checkbox" v-model="ids" :value="s.id" :disabled="ws.indexOf(s.id) < 0">
+          <input type="checkbox" v-model="ids" :value="s.id" :disabled="!live(s.id)">
           {{ s.name }}{{ current === s.id ? '（当前）' : '' }}
-          <small>本地回显　local://{{ s.id }}</small>
+          <small>{{ ws.connection(s.id) }}　{{ ws.address(s.id) }}</small>
         </label>
       </div>
       <div class="command-row">

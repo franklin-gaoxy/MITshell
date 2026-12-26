@@ -113,7 +113,7 @@ func TestFutureVersionReadOnly(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "settings.json")
 	s := NewStore(path)
-	future := `{"schemaVersion":2,"revision":9,"global":{"fontSize":20}}`
+	future := `{"schemaVersion":3,"revision":9,"global":{"fontSize":20}}`
 	if err := os.WriteFile(path, []byte(future), 0o644); err != nil {
 		t.Fatal(err)
 	}

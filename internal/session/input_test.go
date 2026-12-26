@@ -48,3 +48,24 @@ func TestAcceptDynamicSession(t *testing.T) {
 		}
 	}
 }
+
+// Test-only transport for the v1 input fixtures.
+type Echo struct{}
+
+func (Echo) Send(in Input) (Receipt, error) {
+	if err := validate(in); err != nil {
+		return Receipt{}, err
+	}
+	text := strings.ReplaceAll(in.Text, "\r\n", "\n")
+	text = strings.ReplaceAll(text, "\r", "\n")
+	return Receipt{in.SessionID, strings.ReplaceAll(text, "\n", "\r\n")}, nil
+}
+
+func TestNoProductionEcho(t *testing.T) {
+	m := NewManager(t.TempDir())
+	for _, id := range []string{"demo-a", "demo-b", "s-1", "ssh-missing"} {
+		if reply, err := m.Send(Input{1, id, "terminal", "never echo"}); err == nil || reply.Output != "" {
+			t.Fatalf("unexpected local success for %s", id)
+		}
+	}
+}

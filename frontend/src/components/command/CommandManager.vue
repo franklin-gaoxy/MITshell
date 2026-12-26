@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { examples, copyGroups, groupError, validCommandChord, modes, move, newCommand, type Group } from '../../core/commands'
+import { emptyGroups, copyGroups, groupError, validCommandChord, modes, move, newCommand, type Group } from '../../core/commands'
 import { formatChord, parseChord } from '../../core/keys'
+import { commandColor } from '../../core/style'
 import { usePreferences } from '../../core/settings'
 import DialogFrame from '../common/DialogFrame.vue'
 
 const props = defineProps<{ initial: number; error: string }>()
 const emit = defineEmits<{ save: [groups: Group[], index: number]; cancel: [] }>()
 const prefs = usePreferences()
-const groups = ref(prefs.groups.length ? copyGroups(prefs.groups) : examples())
+const groups = ref(prefs.groups.length ? copyGroups(prefs.groups) : emptyGroups())
 const gi = ref(groups.value[props.initial] ? props.initial : 0)
 const ci = ref(0)
 const drag = ref(-1)
@@ -81,11 +82,6 @@ function record(e: KeyboardEvent) {
   }
   item.value.shortcut = formatChord(chord)
 }
-// 用示例替换副本，确认保存前可取消。
-function restore() {
-  groups.value = examples()
-  selectGroup(0)
-}
 </script>
 <template>
   <DialogFrame title="快速命令管理器" class="command-dialog manager" @cancel="!prefs.saving && emit('cancel')">
@@ -106,7 +102,7 @@ function restore() {
             <button v-for="(c, i) in current.items" :key="i" :aria-pressed="ci === i" draggable="true"
               @dragstart="drag = i" @dragend="drag = -1" @dragover.prevent @drop.prevent="reorder(drag, i)"
               @click="ci = i; recordingError = ''">
-              <span :style="{ color: c.color }">{{ c.label || '未命名' }}</span><small>{{ c.shortcut }}</small>
+              <span :style="{ color: commandColor(c.color, prefs.activeStyle) }">{{ c.label || '未命名' }}</span><small>{{ c.shortcut }}</small>
             </button>
           </div>
           <div class="command-row">
@@ -135,7 +131,6 @@ function restore() {
       <div class="warn" role="alert">{{ recordingError || error || props.error || (prefs.readOnly ? '设置只读' : '') }}</div>
     </div>
     <footer>
-      <button :disabled="prefs.saving" @click="restore">恢复示例</button><span class="spacer" />
       <button class="primary" :disabled="!!error || !!recordingError || prefs.saving || prefs.readOnly"
         @click="emit('save', groups, gi)">保存</button>
       <button :disabled="prefs.saving" @click="emit('cancel')">取消</button>
