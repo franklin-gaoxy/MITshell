@@ -14,6 +14,7 @@ import (
 const currentVersion = 2
 
 type File struct {
+	SessionBackup string         `json:"sessionBackup,omitempty"`
 	SchemaVersion int            `json:"schemaVersion"`
 	Revision      int            `json:"revision"`
 	Global        map[string]any `json:"global"`
@@ -32,9 +33,22 @@ type Store struct {
 	mu     sync.Mutex
 	path   string
 	loaded int
+	files  bool
+	stamp  string
 }
 
 func NewStore(path string) *Store { return &Store{path: path, loaded: -1} }
+
+// NewDirectoryStore 让桌面程序和 MCP 共用独立的会话目录，兼容旧版内嵌配置。
+func NewDirectoryStore(path string) *Store { return &Store{path: path, loaded: -1, files: true} }
+
+// version 限定不同存储模式下允许覆盖的最高版本。
+func (s *Store) version() int {
+	if s.files {
+		return 3
+	}
+	return currentVersion
+}
 
 // Revision 返回本次加载的版本，跨进程保存仍由 Save 内部锁二次核对。
 func (s *Store) Revision() int {
@@ -48,6 +62,7 @@ func (s *Store) Load() LoadReply {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.loaded = -1
+	s.stamp = ""
 	raw, err := os.ReadFile(s.path)
 	if errors.Is(err, os.ErrNotExist) {
 		s.loaded = 0
@@ -57,15 +72,15 @@ func (s *Store) Load() LoadReply {
 		return LoadReply{ReadOnly: true, Notice: "读取设置失败：" + err.Error()}
 	}
 	var f File
-	if json.Unmarshal(raw, &f) != nil || f.Global == nil && f.SchemaVersion <= currentVersion {
+	if json.Unmarshal(raw, &f) != nil || f.Global == nil && f.SchemaVersion <= s.version() {
 		s.loaded = 0
 		return s.fallback("设置文件已损坏，已加载默认设置，原文件保留")
 	}
 	s.loaded = f.Revision
-	if f.SchemaVersion > currentVersion {
+	if f.SchemaVersion > s.version() {
 		return LoadReply{Global: f.Global, Notice: "设置来自更新版本的程序，仅读取，保存已禁用", ReadOnly: true}
 	}
-	return LoadReply{Global: f.Global}
+	return s.expand(LoadReply{Global: f.Global}, f.SchemaVersion)
 }
 
 // 仅在主文件缺失或损坏时尝试读取上次完整备份，启动不改写磁盘。
@@ -73,9 +88,20 @@ func (s *Store) fallback(notice string) LoadReply {
 	data, err := os.ReadFile(s.path + ".bak")
 	var prior File
 	if err != nil || json.Unmarshal(data, &prior) != nil || prior.Global == nil {
+		if s.files {
+			if _, err := os.Lstat(s.sessionDir()); err == nil {
+				return s.expand(LoadReply{Global: map[string]any{}, Notice: notice}, 3)
+			}
+		}
 		return LoadReply{Notice: notice}
 	}
-	return LoadReply{Global: prior.Global, Notice: "主设置缺失或损坏，已从备份加载。请核对后保存", ReadOnly: prior.SchemaVersion > currentVersion}
+	reply := LoadReply{Global: prior.Global, Notice: "主设置缺失或损坏，已从备份加载。请核对后保存", ReadOnly: prior.SchemaVersion > s.version()}
+	if s.files {
+		if _, err := os.Lstat(s.sessionDir()); err == nil {
+			prior.SchemaVersion = 3
+		}
+	}
+	return s.expand(reply, prior.SchemaVersion)
 }
 
 // Save 原子写入新配置：旧版本先备份到 .bak，再经临时文件替换。
@@ -98,7 +124,7 @@ func (s *Store) Save(global map[string]any) (File, error) {
 	if global == nil {
 		global = map[string]any{}
 	}
-	next := File{SchemaVersion: currentVersion, Revision: 1, Global: global}
+	next := File{SchemaVersion: s.version(), Revision: 1, Global: global}
 	raw, readErr := os.ReadFile(s.path)
 	if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
 		return File{}, readErr
@@ -108,12 +134,18 @@ func (s *Store) Save(global map[string]any) (File, error) {
 	}
 	if readErr == nil {
 		var old File
-		if json.Unmarshal(raw, &old) == nil && (old.Global != nil || old.SchemaVersion > currentVersion) {
-			if old.SchemaVersion > currentVersion {
+		if json.Unmarshal(raw, &old) == nil && (old.Global != nil || old.SchemaVersion > s.version()) {
+			if old.SchemaVersion > s.version() {
 				return File{}, errors.New("设置来自更新版本的程序，已禁止覆盖")
 			}
 			if s.loaded >= 0 && old.Revision != s.loaded {
 				return File{}, errors.New("设置已被另一个窗口修改，请重新打开本窗口后再保存")
+			}
+			next.SessionBackup = old.SessionBackup
+			if s.files && old.SchemaVersion < 3 {
+				if err := writeAtomic(s.path+".before-sessions.bak", raw); err != nil {
+					return File{}, err
+				}
 			}
 			next.Revision = old.Revision + 1
 			if old.SchemaVersion == 1 {
@@ -134,6 +166,13 @@ func (s *Store) Save(global map[string]any) (File, error) {
 				return File{}, err
 			}
 		}
+	}
+	if s.files {
+		if err := s.saveTree(next); err != nil {
+			return File{}, err
+		}
+		s.loaded = next.Revision
+		return next, nil
 	}
 	data, err := json.MarshalIndent(next, "", "  ")
 	if err != nil {

@@ -1,4 +1,4 @@
-import { actionTable, actions, type Action, type ActionDef, type Focus } from './actions'
+import { actionTable, actions, type Action, type ActionDef, type Binding, type Focus } from './actions'
 
 export type { Action, ActionDef, Focus }
 export { actionTable, actions }
@@ -15,8 +15,11 @@ export interface KeyContext {
   fullscreen?: boolean
 }
 
-// ---- 键位弦：Ctrl、Shift 可选，加单个字符或 F1～F12 ----
-export interface Chord { ctrl: boolean; shift: boolean; key: string } // key 为小写
+// ---- 键位弦：Ctrl、Shift、Alt 可选，加单个字符或 F1～F12 ----
+export interface Chord { ctrl: boolean; shift: boolean; alt: boolean; key: string } // key 为小写
+
+// 主菜单标题占用的 Alt+字母；这些键位会被菜单优先接走，不能再作为快捷键。
+export const menuKeys: Readonly<Record<string, string>> = { f: '文件', e: '编辑', v: '查看', t: '工具', b: '选项卡', w: '窗口', h: '帮助', s: '风格' }
 
 // 用户键位层：动作 ID → 键位弦；'' 表示清除该动作的主键位；缺省表示沿用默认。
 export type KeyBindings = Record<string, string>
@@ -29,15 +32,15 @@ export function parseChord(input: string): Chord | null {
   if (!parts.length) return null
   const key = parts.pop()!
   const mods = parts
-  if (mods.some(m => m !== 'ctrl' && m !== 'shift') || new Set(mods).size !== mods.length) return null
+  if (mods.some(m => m !== 'ctrl' && m !== 'shift' && m !== 'alt') || new Set(mods).size !== mods.length) return null
   if (!isKey(key)) return null
-  return { ctrl: mods.includes('ctrl'), shift: mods.includes('shift'), key }
+  return { ctrl: mods.includes('ctrl'), shift: mods.includes('shift'), alt: mods.includes('alt'), key }
 }
 export function formatChord(c: Chord): string {
-  return [c.ctrl && 'Ctrl', c.shift && 'Shift', c.key.toUpperCase()].filter(Boolean).join('+')
+  return [c.ctrl && 'Ctrl', c.shift && 'Shift', c.alt && 'Alt', c.key.toUpperCase()].filter(Boolean).join('+')
 }
-const chordOf = (b: { ctrl: boolean; shift: boolean; key: string }) =>
-  [b.ctrl && 'ctrl', b.shift && 'shift', b.key].filter(Boolean).join('+')
+const chordOf = (b: { ctrl: boolean; shift: boolean; alt?: boolean; key: string }) =>
+  [b.ctrl && 'ctrl', b.shift && 'shift', b.alt && 'alt', b.key].filter(Boolean).join('+')
 
 const allScopes: readonly Focus[] = ['terminal', 'composer', 'field']
 const scopeName = (s: Focus) => ({ terminal: '终端', composer: '撰写窗格', field: '输入框', dialog: '弹窗' })[s]
@@ -57,17 +60,29 @@ export function effectiveTable(overrides: KeyBindings = {}): ActionDef[] {
 }
 
 // 与候选键位在同一焦点下命中的其他动作；同一作用域相同键位视为冲突，互斥作用域可复用。
-export function chordConflicts(chord: Chord, action: Action, overrides: KeyBindings = {}): string[] {
+export function conflictingActions(chord: Chord, action: Action, overrides: KeyBindings = {}): Action[] {
   const mine = actions[action].bindings[0]?.scopes ?? allScopes
-  const found: string[] = []
+  const found: Action[] = []
   for (const def of effectiveTable(overrides)) {
     if (def.id === action) continue
     for (const b of def.bindings) {
-      if (b.key !== chord.key || b.ctrl !== chord.ctrl || b.shift !== chord.shift) continue
-      const where = (b.scopes ?? allScopes).filter(s => mine.includes(s)).map(scopeName).join('、')
-      if (where) found.push(`${def.label}（${where}）`)
+      if (b.key !== chord.key || b.ctrl !== chord.ctrl || b.shift !== chord.shift || !!b.alt !== chord.alt) continue
+      if (b.scopes && !b.scopes.some(s => mine.includes(s))) continue
+      found.push(def.id)
+      break
     }
   }
+  return found
+}
+export function chordConflicts(chord: Chord, action: Action, overrides: KeyBindings = {}): string[] {
+  const mine = actions[action].bindings[0]?.scopes ?? allScopes
+  const found = conflictingActions(chord, action, overrides).map(id => {
+    const b = actions[id].bindings[0]
+    const where = (b?.scopes ?? allScopes).filter(s => mine.includes(s)).map(scopeName).join('、')
+    return `${actions[id].label}（${where}）`
+  })
+  // 不带 Ctrl、Shift 的 Alt+字母会先被主菜单接走。
+  if (chord.alt && !chord.ctrl && !chord.shift && menuKeys[chord.key]) found.push(`主菜单「${menuKeys[chord.key]}」`)
   return found
 }
 
@@ -80,7 +95,7 @@ export const defaultChord = (action: Action): string => {
 // Undefined lets xterm, CodeMirror or the current native input handle the event.
 // 输入法组合态与弹窗一律透传；未命中的修饰组合不拦截。
 export function resolveKey(e: KeyContext, table: readonly ActionDef[] = actionTable): Action | undefined {
-  if (e.composing || e.focus === 'dialog' || e.alt || e.meta) return
+  if (e.composing || e.focus === 'dialog' || e.meta) return
   for (const def of table) for (const b of def.bindings) {
     if (b.scopes && !b.scopes.includes(e.focus)) continue
     if (!matchesChord(e, b)) continue
@@ -97,7 +112,7 @@ export function menuMnemonic(e: KeyContext): string | undefined {
 }
 
 // 静态动作与用户快速命令使用相同的键位匹配规则。
-export function matchesChord(e: KeyContext, b: Chord) {
-  return !e.composing && e.focus !== 'dialog' && !e.alt && !e.meta &&
-    e.key.toLowerCase() === b.key && e.ctrl === b.ctrl && !!e.shift === b.shift
+export function matchesChord(e: KeyContext, b: Pick<Binding, 'ctrl' | 'shift' | 'alt' | 'key'>) {
+  return !e.composing && e.focus !== 'dialog' && !e.meta &&
+    e.key.toLowerCase() === b.key && e.ctrl === b.ctrl && !!e.shift === b.shift && !!e.alt === !!b.alt
 }

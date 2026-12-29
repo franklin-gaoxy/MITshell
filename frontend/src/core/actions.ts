@@ -4,9 +4,9 @@ export type Focus = 'terminal' | 'composer' | 'field' | 'dialog'
 export type Action = 'copy' | 'paste' | 'submit' | 'fullscreen' | 'split' | 'settings'
   | 'new-tab' | 'dup-tab' | 'close-tab' | 'split-down' | 'merge' | 'new-window'
   | 'split-right' | 'quick-bar' | 'compose-pane' | 'about' | 'quit'
-  | 'logs' | 'find' | 'display' | 'ssh' | 'disconnect' | 'reconnect' | 'sessions' | 'toolbar' | 'address' | 'status' | 'session-strip' | 'mouse' | 'keys'
-  | 'style-default' | 'style-light' | 'style-dark' | 'style-custom' | 'style-edit' | 'style-import'
-  | 'manage-commands' | 'history' | 'send-selection' | 'send-to'
+  | 'logs' | 'find' | 'display' | 'ssh' | 'disconnect' | 'reconnect' | 'session-properties' | 'default-properties' | 'toolbar' | 'address' | 'status' | 'mouse' | 'keys'
+  | 'style-default' | 'style-light' | 'style-dark' | 'style-xshell' | 'style-custom' | 'style-edit' | 'style-import'
+  | 'manage-keys' | 'highlights' | 'manage-commands' | 'history' | 'send-selection' | 'send-to'
 
 // selected：终端有选区才可用；fullscreen-only：仅在纯终端全屏中生效。
 export type Condition = 'selected' | 'fullscreen-only'
@@ -15,6 +15,7 @@ export interface Binding {
   key: string // 小写后的 e.key
   ctrl: boolean
   shift: boolean
+  alt?: boolean
   scopes?: readonly Focus[] // 缺省表示所有非弹窗焦点
   when?: Condition
 }
@@ -54,6 +55,7 @@ export const actionTable: readonly ActionDef[] = [
   { id: 'style-default', label: '默认', hint: '', bindings: [] },
   { id: 'style-light', label: '浅色', hint: '', bindings: [] },
   { id: 'style-dark', label: '深色', hint: '', bindings: [] },
+  { id: 'style-xshell', label: 'Xshell', hint: '', bindings: [] },
   { id: 'style-custom', label: '自定义', hint: '', bindings: [] },
   { id: 'style-edit', label: '编辑风格…', hint: '', bindings: [] },
   { id: 'style-import', label: '导入风格…', hint: '', bindings: [] },
@@ -63,13 +65,15 @@ export const actionTable: readonly ActionDef[] = [
   { id: 'ssh', label: 'SSH 会话管理器…', hint: '', bindings: [] },
   { id: 'disconnect', label: '断开 SSH 连接', hint: '', bindings: [] },
   { id: 'reconnect', label: '重新连接…', hint: '', bindings: [] },
-  { id: 'sessions', label: '已打开的会话…', hint: '', bindings: [] },
+  { id: 'session-properties', label: '当前会话属性…', hint: '', bindings: [] },
+  { id: 'default-properties', label: '默认会话属性…', hint: '', bindings: [] },
   { id: 'toolbar', label: '工具栏', hint: '', bindings: [] },
   { id: 'address', label: '地址栏', hint: '', bindings: [] },
   { id: 'status', label: '状态栏', hint: '', bindings: [] },
-  { id: 'session-strip', label: '会话提示栏', hint: '', bindings: [] },
   { id: 'mouse', label: '键盘和鼠标…', hint: '', bindings: [] },
   { id: 'keys', label: '快捷键设置…', hint: '', bindings: [] },
+  { id: 'manage-keys', label: '密钥管理…', hint: '', bindings: [] },
+  { id: 'highlights', label: '突出显示集…', hint: '', bindings: [] },
   { id: 'manage-commands', label: '快速命令管理器…', hint: '', bindings: [] },
   { id: 'history', label: '命令历史…', hint: '', bindings: [] },
   { id: 'send-selection', label: '发送选区', hint: '', bindings: [] },

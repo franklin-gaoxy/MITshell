@@ -6,7 +6,7 @@ export const colorLabels = {
 export type ColorKey = keyof typeof colorLabels
 type Palette = Record<ColorKey, string>
 export type Base = 'light' | 'dark'
-export type StyleId = 'default' | Base | 'custom'
+export type StyleId = 'default' | Base | 'xshell' | 'custom'
 export interface CustomStyle {
   version: 1
   name: string
@@ -26,8 +26,18 @@ const palettes: Record<Base, Palette> = {
     selected: '#274d73', 'tab-active': '#265f9c', 'tab-passive': '#414b5b', warn: '#ffad91',
   },
 }
+// 对照 Xshell 8 主窗口取近似色：菜单栏、工具栏、地址栏和列表为白底黑字，标签栏、状态栏等
+// 其余区域浅灰，非活动标签白色，活动标签为蓝底白字。以浅色为基础，未覆盖的颜色沿用浅色风格。
+export const xshellStyle: CustomStyle = {
+  version: 1, name: 'Xshell', base: 'light',
+  colors: {
+    face: '#f0f0f0', paper: '#ffffff', text: '#000000', muted: '#666666',
+    line: '#d0d0d0', edge: '#a0a0a0', accent: '#1573c8', hover: '#e5f1fb',
+    selected: '#cce4f7', 'tab-active': '#1573c8', 'tab-passive': '#ffffff', warn: '#c42b1c',
+  },
+}
 export function styleId(value: unknown): value is StyleId {
-  return value === 'default' || value === 'light' || value === 'dark' || value === 'custom'
+  return value === 'default' || value === 'light' || value === 'dark' || value === 'xshell' || value === 'custom'
 }
 function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value)

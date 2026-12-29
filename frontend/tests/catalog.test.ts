@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { listRows, localTime } from '../src/core/catalog'
+import { folderPaths, listRows, localTime, parentFolder, pastedProfile, snapshotProfile } from '../src/core/catalog'
 import { profilesError } from '../src/core/ssh'
 import { usePreferences } from '../src/core/settings'
 import { memoryPreferences } from './fixtures'
@@ -37,7 +37,7 @@ it('启动时默认打开，写入失败、重载与恢复默认都保留会话'
   setActivePinia(createPinia())
   const prefs = usePreferences()
   const port = memoryPreferences()
-  await port.save({ profiles, showSessionsOnStartup: 'false' })
+  await port.save({ profiles, sessionFolders: ['空\\下级'], showSessionsOnStartup: 'false' })
   await prefs.load(port)
   expect(prefs.saved.showSessionsOnStartup).toBeUndefined()
   await prefs.update(port, { showSessionsOnStartup: false })
@@ -51,4 +51,33 @@ it('启动时默认打开，写入失败、重载与恢复默认都保留会话'
   expect(await prefs.save(port)).toBe(true)
   expect(prefs.saved.showSessionsOnStartup).toBeUndefined()
   expect(prefs.saved.profiles).toEqual(profiles)
+  expect(prefs.saved.sessionFolders).toEqual(['空\\下级'])
+  await expect(prefs.update(port, { sessionFolders: ['a\\\\b'] })).rejects.toThrow()
+})
+
+it('粘贴副本保留外观快照，在目标组中自动避开重名和凭据键冲突', () => {
+  const source = { ...base, display: { size: 16 }, modifiedAt: 1000 }
+  const snapshot = snapshotProfile(source)
+  source.display.size = 24
+  const copy = pastedProfile(snapshot, '', profiles)
+  expect(copy.name).toBe('终端 2 - 副本')
+  expect(copy.display?.size).toBe(16)
+  expect(copy.modifiedAt).toBeUndefined()
+  expect(pastedProfile(snapshot, '', [...profiles, copy]).name).toBe('终端 2 - 副本 (2)')
+  expect(pastedProfile(snapshot, '新组', profiles)).toMatchObject({ name: base.name, group: '新组' })
+  expect(pastedProfile(snapshot, '实验室', profiles).name).toBe('终端 2 - 副本')
+  expect(pastedProfile({ ...base, group: 'a/b', name: 'c' }, 'a/b', [{ ...base, group: 'a', name: 'b/c - 副本' }]).name).toBe('c - 副本 (2)')
+  const long = { ...base, name: '长'.repeat(247) + '🙂结束' }
+  const shortened = pastedProfile(long, '', [long])
+  expect(profilesError([long, shortened])).toBe('')
+  expect(shortened.name).not.toMatch(/[\uD800-\uDBFF] - 副本/)
+})
+
+it('多级目录合并显式空目录和旧分组，搜索严格限定子树', () => {
+  const data = [{ ...base, group: 'A\\B\\C' }, { ...base, group: 'AB' }]
+  const extra = ['A\\D']
+  expect(folderPaths(data, extra)).toEqual(['A', 'AB', 'A\\B', 'A\\B\\C', 'A\\D'])
+  expect(parentFolder(data[0].group)).toBe('A\\B')
+  expect(listRows(data, 'A', '', 0, false, extra).map(row => row.name)).toEqual(['B', 'D'])
+  expect(listRows(data, 'A', 'ssh', 0, false, extra).map(row => row.key)).toEqual(['p0'])
 })

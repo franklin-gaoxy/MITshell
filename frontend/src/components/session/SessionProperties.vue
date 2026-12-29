@@ -1,22 +1,28 @@
 <script setup lang="ts">
 import { nextTick, ref } from 'vue'
+import KeySelect from './KeySelect.vue'
+import type { KeyPort } from '../../adapters/host'
+import { validFolder } from '../../core/catalog'
 import { encodings } from '../../core/display'
 import { usePreferences } from '../../core/settings'
-import { profileError, type Profile } from '../../core/ssh'
+import { defaultsError, sessionDefaults, profileError, type Profile } from '../../core/ssh'
 import DialogFrame from '../common/DialogFrame.vue'
 import DisplayPreview from '../terminal/DisplayPreview.vue'
 import DisplayFields from '../terminal/DisplayFields.vue'
 import logo from '../../../../logo.svg'
 
-const props = defineProps<{ initial: Profile; editing: boolean; groups: string[]; busy: boolean; error: string }>()
-const emit = defineEmits<{ cancel: []; save: [profile: Profile]; login: [profile: Profile] }>()
+const props = defineProps<{ keys: KeyPort; initial: Profile; mode?: 'current' | 'default' | 'saved'; editing: boolean; groups: string[]; busy: boolean; error: string }>()
+const emit = defineEmits<{ cancel: []; browse: [display: NonNullable<Profile['display']>]; save: [profile: Profile]; login: [profile: Profile] }>()
 const prefs = usePreferences()
 const draft = ref({ ...props.initial, encoding: props.initial.encoding ?? 'UTF-8', display: { ...props.initial.display } })
 const categories = [
   { name: '连接', children: ['用户身份验证', 'SSH'] },
   { name: '终端', children: ['字符编码'] },
-  { name: '外观', children: ['字体与配色', '关键词高亮'] },
+  { name: '外观', children: ['突出'] },
 ]
+const defaults = props.mode === 'default'
+const title = defaults ? '默认会话属性' : props.mode === 'current' ? '当前会话属性'
+  : props.editing ? props.initial.name + ' 属性' : '新建会话属性'
 const page = ref('连接')
 const collapsed = ref<string[]>([])
 const issue = ref('')
@@ -33,11 +39,12 @@ function select(name: string) {
 const body = ref<HTMLElement>()
 async function submit(save: boolean) {
   const p = { ...draft.value, display: { ...draft.value.display } }
-  issue.value = profileError(p)
+  issue.value = defaults ? defaultsError(sessionDefaults(p)) : profileError(p)
+  if (!issue.value && p.group && !props.groups.includes(p.group) && !validFolder(p.group)) issue.value = '文件夹路径无效'
   if (issue.value) {
-    select(/字号|字体|行间距/.test(issue.value) ? '字体与配色' : issue.value.includes('高亮') ? '关键词高亮' : '连接')
+    select(/字号|字体|行间距|配色|外观|光标/.test(issue.value) ? '外观' : /高亮|突出/.test(issue.value) ? '突出' : '连接')
     await nextTick()
-    const label = !p.name ? '名称' : !p.host ? '主机' : !p.user ? '用户名' : ''
+    const label = defaults ? (issue.value.includes('端口') ? '端口号' : '用户名') : !p.name ? '名称' : !p.host ? '主机' : !p.user ? '用户名' : ''
     body.value?.querySelector<HTMLInputElement>(label ? '[aria-label="' + label + '"]' : 'input:invalid')?.focus()
     return
   }
@@ -47,7 +54,7 @@ async function submit(save: boolean) {
 </script>
 
 <template>
-  <DialogFrame :title="editing ? '会话属性' : '新建会话属性'" class="ssh-properties" @cancel="emit('cancel')">
+  <DialogFrame :title="title" class="ssh-properties" @cancel="emit('cancel')">
     <div class="property-grid" :inert="busy" @input="issue = ''">
       <aside>
         <div>类别(C):</div>
@@ -67,19 +74,20 @@ async function submit(save: boolean) {
         </nav>
       </aside>
       <section ref="body" class="property-page">
-        <h2>{{ page }}</h2>
+        <h2>{{ page === '突出' ? '外观 > 突出' : page }}</h2>
         <template v-if="page === '连接'">
           <fieldset>
             <legend>常规</legend>
-            <label>名称(N):<input v-model.trim="draft.name" aria-keyshortcuts="Alt+N" aria-label="名称" autofocus placeholder="新建会话" maxlength="253"></label>
+            <label v-if="!defaults">名称(N):<input v-model.trim="draft.name" aria-keyshortcuts="Alt+N" aria-label="名称" autofocus placeholder="新建会话" maxlength="253"></label>
             <label>协议(P):<select aria-keyshortcuts="Alt+P" aria-label="协议"><option>SSH</option></select></label>
-            <label>主机(H):<input v-model.trim="draft.host" aria-keyshortcuts="Alt+H" aria-label="主机" placeholder="主机名或 IP 地址" spellcheck="false"></label>
+            <label v-if="!defaults">主机(H):<input v-model.trim="draft.host" aria-keyshortcuts="Alt+H" aria-label="主机" placeholder="主机名或 IP 地址" spellcheck="false"></label>
             <label>端口号(O):<input v-model.number="draft.port" aria-keyshortcuts="Alt+O" aria-label="端口号" type="number" min="1" max="65535"></label>
             <label>用户名(U):<input v-model.trim="draft.user" aria-keyshortcuts="Alt+U" aria-label="用户名" autocomplete="off"></label>
-            <label>分组(G):<input v-model.trim="draft.group" aria-keyshortcuts="Alt+G" aria-label="分组" list="ssh-groups" placeholder="未分组"></label>
+            <label v-if="!defaults">文件夹(G):<input v-model.trim="draft.group" aria-keyshortcuts="Alt+G" aria-label="分组" list="ssh-groups" maxlength="253" placeholder="所有会话，例：机房\生产"></label>
             <datalist id="ssh-groups"><option v-for="group in groups" :key="group" :value="group" /></datalist>
+            <KeySelect v-if="!defaults" v-model="draft.keyId" :port="keys" />
             <div class="profile-symbol"><span>图标:</span><img :src="logo" alt="">MITshell</div>
-            <label class="profile-notes">说明(D):
+            <label v-if="!defaults" class="profile-notes">说明(D):
               <textarea v-model="draft.description" aria-keyshortcuts="Alt+D" aria-label="说明" maxlength="512" placeholder="可选，请勿填写密码或密钥"></textarea>
             </label>
           </fieldset>
@@ -88,17 +96,20 @@ async function submit(save: boolean) {
             <label>字符编码:<select v-model="draft.encoding" aria-label="字符编码">
               <option v-for="name in encodings" :key="name">{{ name }}</option>
             </select></label>
-            <p>“确定”保存会话属性。“连接”仅用于本次登录。</p>
+            <p v-if="defaults">仅预填新建会话的端口、用户名、字符编码和外观。用户名可留空。</p>
+            <p v-else-if="mode === 'current'">“确定”{{ editing ? '更新已保存的会话' : '另存为新会话' }}并应用外观。连接参数下次从管理器打开时生效。</p>
+            <p v-else>“确定”保存会话属性。“连接”仅用于本次登录。</p>
           </fieldset>
         </template>
         <fieldset v-else-if="page === '用户身份验证'">
           <legend>登录</legend>
           <label>用户名(U):<input v-model.trim="draft.user" aria-keyshortcuts="Alt+U" aria-label="用户名" autocomplete="off"></label>
-          <p>登录时输入密码，密码不会保存在会话配置中。服务器允许无认证登录时可留空。</p>
+          <KeySelect v-if="!defaults" v-model="draft.keyId" :port="keys" />
+          <p>登录时可选择密码或 Public Key 认证，并勾选记住密码或私钥路径，下次直接连接。服务器允许无认证登录时可留空。</p>
         </fieldset>
         <fieldset v-else-if="page === 'SSH'">
           <legend>SSH 服务器</legend>
-          <label>主机(H):<input v-model.trim="draft.host" aria-keyshortcuts="Alt+H" aria-label="主机"></label>
+          <label v-if="!defaults">主机(H):<input v-model.trim="draft.host" aria-keyshortcuts="Alt+H" aria-label="主机"></label>
           <label>端口号(O):<input v-model.number="draft.port" aria-keyshortcuts="Alt+O" aria-label="端口号" type="number" min="1" max="65535"></label>
           <p>首次连接时请核对主机密钥指纹。已信任的密钥发生变化时将阻止连接。</p>
         </fieldset>
@@ -110,20 +121,17 @@ async function submit(save: boolean) {
           <p>请选择与远端系统一致的编码。更改在下次连接时生效。</p>
         </fieldset>
         <template v-else>
-          <fieldset>
-            <legend>显示设置</legend>
-            <DisplayFields v-model="draft.display" :section="page === '关键词高亮' ? 'words' : page === '字体与配色' ? 'font' : 'all'" />
-          </fieldset>
-          <fieldset>
-            <legend>预览</legend>
+          <template v-if="page === '外观'">
+            <div>预览:</div>
             <DisplayPreview :display="draft.display" />
-          </fieldset>
+          </template>
+          <DisplayFields v-model="draft.display" :section="page === '突出' ? 'highlight' : 'appearance'" @browse="emit('browse', $event)" />
         </template>
         <div v-if="issue || error" class="warn" role="alert">{{ issue || error }}</div>
       </section>
       <footer>
         <button class="primary" :disabled="prefs.readOnly" @click="submit(true)">确定</button>
-        <button @click="submit(false)">连接</button>
+        <button v-if="!defaults" @click="submit(false)">连接</button>
         <button @click="emit('cancel')">取消</button>
       </footer>
     </div>

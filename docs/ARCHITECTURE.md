@@ -50,6 +50,20 @@ session.Manager 在每个连接上仅允许一个 Read，最多 32 KiB。xterm �
 
 不得把输出正文放进响应式状态或每个字符触发整页更新。先用可控本地流测试高输出、中断、切焦点和关窗，再在授权设备上验证。P0 的逐次回显只用于交互试验。
 
+## 批量会话保存
+
+桌面与 MCP 共用 internal/prefs.OpenLocation 和 NewDirectoryStore。location.go 管目录切换和进程锁，sessions.go 的 Migrate、expand、saveTree 负责 v3 迁移、目录读取、临时目录交换及备份。对外仍提供 profiles 和 sessionFolders 两个内存字段，普通偏好写入不重建未变更的目录。revision 和目录摘要防止覆盖其他窗口或文件系统修改。设置和目录分别替换，断电中断时应先核对 Sessions、Sessions.bak 与设置备份。测试见 internal/prefs/directory_test.go。
+
+internal/secrets/keys.go 在宿主生成或导入密钥，DPAPI 加密后保存。storage_desktop.go 仅向界面提供公钥元数据。session.Manager.keyAuth 将 managed: 引用交给 Store.Signer 解密签名，兼容原有本地私钥路径。批量密钥会话直接走普通保存，密码批次使用独立凭据接口。测试见 keys_desktop_test.go、frontend/tests/toolbar.test.ts。
+
+会话窗口由 useCatalogSelection 按原行键和可见排序维护选区，core/catalog.ts 从 profiles 与 sessionFolders 计算目录。useCatalogActions 通过 useSSH.save 提交整批设置。会话改名、移动或删除时，Bridge.SaveCatalogPreferences 将来源和目标标识传给 internal/secrets.Store.UpdateCatalog，在原凭据文件锁内迁移或删除密文，拒绝覆盖既有目标，配置写入失败时回滚。两个文件间仍有异常断电窗口。复制粘贴只传公开字段。
+
+批量登录由 SSHManager 按选区快照串行驱动 useSSH，保留管理器，连接成功后用最新标签 ID 定位下一标签。跳过或切换目标时清除本次凭据与指纹，不复用当前连接。
+
+frontend/src/core/batchSessions.ts 生成预览和新增配置，SSHManager 经 useSSH.save 与 PreferencesPort 复用全局校验。桌面适配器将新增数量、全局配置和密码分开传给 Bridge.SaveBatchPreferences。宿主只为末尾新增条目建立凭据，不调用 SSH 传输接口。
+
+internal/secrets.Store.CreatePasswords 在凭据文件锁内检查冲突，逐条用系统保护器加密后一次写入，再调用带版本检查的 prefs.Save。设置提交报错时撤销本批凭据。两个文件各自原子替换，进程在两次替换之间意外终止可能遗留孤立凭据，后续创建会拒绝覆盖。Windows 离线集成测试用 `go test -tags desktop,production . -run TestDesktopBatchPreferences`。
+
 ## 安全要求
 
-首连显示算法和指纹供用户核验，确认后按主机和端口记录，密钥变化默认阻断。凭据不入 JSON、调试输出、历史或仓库。仅允许本地应用页面使用最小化宿主接口，终端文本不可作为 HTML。剪贴板写入、外部链接和文件访问单列权限。会话日志默认关闭，原始日志也可能包含远端回显的秘密。
+首连显示算法和指纹供用户核验，确认后按主机和端口记录，密钥变化默认阻断。明文凭据不入 JSON、调试输出、历史或仓库。仅允许本地应用页面使用最小化宿主接口，终端文本不可作为 HTML。剪贴板写入、外部链接和文件访问单列权限。会话日志默认关闭，原始日志也可能包含远端回显的秘密。

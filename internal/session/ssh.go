@@ -32,6 +32,7 @@ type Request struct {
 	Port     int    `json:"port"`
 	User     string `json:"user"`
 	Password string `json:"password"`
+	KeyFile  string `json:"keyFile"`
 	Trust    string `json:"trust"`
 	Cols     int    `json:"cols"`
 	Rows     int    `json:"rows"`
@@ -40,6 +41,9 @@ type Result struct {
 	ID          string `json:"id"`
 	Fingerprint string `json:"fingerprint"`
 }
+
+// ErrAuthenticate 表示服务器拒绝了凭据。前端按其文本识别，以便在自动登录失败时要求重新输入。
+var ErrAuthenticate = errors.New("SSH 认证未完成，请检查用户名、密码、密钥和服务器认证方式")
 
 type remote struct {
 	unpublish func()
@@ -64,6 +68,7 @@ func (r *remote) close() {
 }
 
 type Manager struct {
+	ManagedKey   func(string) (ssh.Signer, error)
 	OnLogFailure func(string)
 	dir          string
 	mu           sync.Mutex
@@ -116,6 +121,52 @@ func validSize(cols, rows int) bool {
 	return cols > 0 && cols <= 16384 && rows > 0 && rows <= 16384
 }
 
+// keyAuth 使用托管密钥标识或旧版用户指定的本地文件路径。
+func (m *Manager) keyAuth(path string) (ssh.AuthMethod, error) {
+	id, managed := strings.CutPrefix(path, "managed:")
+	if !managed {
+		return loadKeyAuth(path)
+	}
+	if m.ManagedKey == nil {
+		return nil, errors.New("密钥管理器不可用")
+	}
+	signer, err := m.ManagedKey(id)
+	if err != nil {
+		return nil, err
+	}
+	return ssh.PublicKeys(signer), nil
+}
+
+// loadKeyAuth 读取私钥文件并构建 SSH 公钥认证方法。
+// 支持带口令保护的私钥，口令取自同一目录下的配套文件或留空。
+func loadKeyAuth(path string) (ssh.AuthMethod, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(data)
+	signer, err := ssh.ParsePrivateKey(data)
+	var required *ssh.PassphraseMissingError
+	if errors.As(err, &required) {
+		signer, err = ssh.ParsePrivateKeyWithPassphrase(data, []byte(readPassphrase(path)))
+	}
+	if err != nil {
+		return nil, err
+	}
+	return ssh.PublicKeys(signer), nil
+}
+
+// readPassphrase 从私钥同目录下查找 .pass 文件读取口令，找不到则返回空。
+func readPassphrase(keyPath string) string {
+	dir := filepath.Dir(keyPath)
+	base := strings.TrimSuffix(filepath.Base(keyPath), filepath.Ext(keyPath))
+	data, err := os.ReadFile(filepath.Join(dir, base+".pass"))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(data))
+}
+
 func (m *Manager) Connect(ctx context.Context, req Request) (Result, error) {
 	codec, err := charset(req.Encoding)
 	if err != nil {
@@ -158,6 +209,12 @@ func (m *Manager) Connect(ctx context.Context, req Request) (Result, error) {
 		}}
 	if req.Password != "" {
 		config.Auth = []ssh.AuthMethod{ssh.Password(req.Password)}
+	} else if req.KeyFile != "" {
+		auth, err := m.keyAuth(req.KeyFile)
+		if err != nil {
+			return Result{}, fmt.Errorf("无法加载私钥：%s", err)
+		}
+		config.Auth = []ssh.AuthMethod{auth}
 	}
 	c, ch, requests, err := ssh.NewClientConn(conn, addr, config)
 	if err != nil {
@@ -168,7 +225,7 @@ func (m *Manager) Connect(ctx context.Context, req Request) (Result, error) {
 			return Result{}, verification
 		}
 		if fingerprint != "" {
-			return Result{}, errors.New("SSH 认证未完成，请检查用户名、密码和服务器认证方式")
+			return Result{}, ErrAuthenticate
 		}
 		return Result{}, errors.New("SSH 握手失败或超时")
 	}

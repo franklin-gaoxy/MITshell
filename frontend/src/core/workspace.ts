@@ -6,10 +6,12 @@ import { defineStore } from 'pinia'
 
 // 会话 ID 是运行期的稳定标识：由 SSH 后端签发，关闭后不复用，发送目标一律按 ID 定位。
 export type Id = string
-export interface Session { id: Id; name: string; pane: number; profile: Profile; connected: boolean; display?: Display; log?: { path: string; options: LogOptions } }
+export interface Session { id: Id; name: string; pane: number; profile: Profile; connected: boolean; display?: Display; log?: { path: string; options: LogOptions }; pending?: boolean }
 export type Direction = 'right' | 'down'
+export type Side = 'left' | 'right' | 'top' | 'bottom'
 
 const MIN_WEIGHT = 0.2 // 任一窗格至少占相邻两格合计的 20%
+let placeholder = 0 // 连接中标签的临时序号，每次运行内递增，不与后端签发的 ID 冲突
 
 export const useWorkspace = defineStore('workspace', {
   state: () => ({
@@ -22,6 +24,8 @@ export const useWorkspace = defineStore('workspace', {
     finding: '' as Id,
     sharedText: '',
     drafts: {} as Record<Id, string>,
+    dragging: '' as Id, // 正在拖动的标签
+    dropTarget: null as { pane: number; side: Side } | null, // 拖动时指针所在窗格的边缘区域
   }),
   getters: {
     // 共享只影响撰写文档，活动终端和输入路由不改变。
@@ -41,7 +45,8 @@ export const useWorkspace = defineStore('workspace', {
     },
     connection: state => (id: Id) => {
       const s = state.sessions.find(s => s.id === id)
-      return s?.profile ? (s.connected ? 'SSH 已连接' : 'SSH 已断开') : '未连接'
+      if (s?.profile) return s.pending ? '正在连接' : s.connected ? 'SSH 已连接' : 'SSH 已断开'
+      return '未连接'
     },
     name: state => (id: Id) => state.sessions.find(s => s.id === id)?.name ?? '',
   },
@@ -55,6 +60,16 @@ export const useWorkspace = defineStore('workspace', {
     },
     // 判断本会话是否占据可见终端。
     visible(id: Id) { return this.panes.includes(id) },
+    // 新标签先以“连接中”状态占位，让连接提示直接显示在终端里；连上后由 attach 原位替换。
+    open(profile: Profile, anchor: Id) {
+      const source = this.session(anchor)
+      const id = 'ssh-connecting-' + ++placeholder
+      this.sessions.splice(this.indexOf(anchor) + 1, 0, { id, pane: source?.pane ?? 0, name: profile.name,
+        profile: { ...profile }, connected: false, display: profile.display, pending: true })
+      if (!this.panes.length) this.weights = [1]
+      this.focus(id)
+      return id
+    },
     // 拆分：把指定会话（缺省为第一个不在窗格里的标签）加入当前窗格，最多四格。
     split(dir?: Direction, id?: Id) {
       if (this.panes.length >= 4) return false
@@ -84,6 +99,31 @@ export const useWorkspace = defineStore('workspace', {
     },
     // 快捷键在单窗与多窗之间切换。
     toggleSplit() { if (this.panes.length > 1) this.merge(); else this.split() },
+    // 拖动标签到 target 所在窗格的 side 一侧：标签离开原窗格，在相邻位置组成新窗格。
+    // 左右放入横向布局，上下放入纵向布局；原窗格没有其他标签时直接回收。
+    drop(id: Id, target: Id, side: Side) {
+      const s = this.session(id), t = this.session(target)
+      if (!s || !t || this.panes.length >= 4) return false
+      const group = this.groups[s.pane]
+      if (group.length === 1 && t === s) return false
+      const after = side === 'right' || side === 'bottom'
+      if (group.length === 1) {
+        this.panes.splice(s.pane, 1)
+        this.weights.splice(s.pane, 1)
+        for (const x of this.sessions) if (x.pane > s.pane) x.pane--
+      } else {
+        const pos = group.findIndex(x => x.id === id)
+        if (this.panes[s.pane] === id) this.panes[s.pane] = (group[pos + 1] ?? group[pos - 1]).id
+      }
+      const index = t.pane + (after ? 1 : 0)
+      this.panes.splice(index, 0, id)
+      this.weights.splice(index, 0, 1)
+      for (const x of this.sessions) if (x.pane >= index) x.pane++
+      s.pane = index
+      this.dir = side === 'left' || side === 'right' ? 'right' : 'down'
+      this.focus(id)
+      return true
+    },
     // 拖动第 i 条分隔条：把比例从右侧（或下侧）窗格移给左侧（或上侧）窗格。
     resize(i: number, delta: number) {
       if (i < 0 || i + 1 >= this.weights.length) return // 没有这条分隔条

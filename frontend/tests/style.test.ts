@@ -1,7 +1,7 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { expect, it } from 'vitest'
 import { memoryPreferences } from './fixtures'
-import { commandColor, palette, preset, readStyle, styleError, styleVars } from '../src/core/style'
+import { commandColor, palette, preset, readStyle, styleError, styleVars, xshellStyle } from '../src/core/style'
 import { settingsError, usePreferences } from '../src/core/settings'
 
 const sample = { ...preset('dark'), colors: { accent: '#81ddce' } }
@@ -39,6 +39,10 @@ it('切换与重载保留独立终端配色，保存失败回退，恢复默认�
   await prefs.update(port, { theme: 'paper', uiStyle: 'custom', customStyle: sample })
   await prefs.load(port)
   expect(prefs.activeStyle).toEqual(sample)
+  await prefs.update(port, { uiStyle: 'xshell' })
+  expect(prefs.activeStyle).toEqual(xshellStyle)
+  expect(styleVars(prefs.activeStyle)['--on-tab']).toBe('#ffffff')
+  expect(settingsError({ uiStyle: 'xshell' })).toBe('')
   await prefs.update(port, { uiStyle: 'light' })
   await expect(prefs.update({ ...port, save: async () => { throw Error('写入失败') } }, { uiStyle: 'dark' })).rejects.toThrow()
   expect(prefs.uiStyle).toBe('light')

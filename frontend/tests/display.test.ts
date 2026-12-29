@@ -3,7 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import type { IBufferCell } from '@xterm/xterm'
 import { displayError, resolveDisplay, spans } from '../src/core/display'
 import { profileError } from '../src/core/ssh'
-import { defaults, resolveSettings, settingsError, usePreferences } from '../src/core/settings'
+import { defaults, resolveSettings, settingsError, themes, usePreferences } from '../src/core/settings'
 import { memoryPreferences, examples } from './fixtures'
 import { attach, splitWorkspace } from './fixtures'
 import { resolveKey } from '../src/core/keys'
@@ -48,19 +48,23 @@ it('非法行间距与字体无法保存，加载时回落，边界有效', asyn
   expect(prefs.saved).toEqual({ fontSize: 17 })
 })
 
-it('默认白底，明暗切换保留显式终端配色和会话覆盖', () => {
-  expect(resolveSettings({}).theme).toBe('white')
+it('默认 XTerm，明暗切换保留显式终端配色和会话覆盖', () => {
+  expect(resolveSettings({}).theme).toBe('xterm')
   expect(resolveSettings({ uiStyle: 'dark' }).theme).toBe('night')
+  expect(resolveSettings({ uiStyle: 'xshell' }).theme).toBe('xshell')
+  expect(resolveSettings({ theme: 'white', uiStyle: 'xshell' }).theme).toBe('white')
   expect(resolveSettings({ uiStyle: 'custom', customStyle: { base: 'dark' } }).theme).toBe('night')
   expect(resolveSettings({ uiStyle: 'default', theme: 'night' }).theme).toBe('night')
   expect(resolveSettings({ theme: 'white' }, { uiStyle: 'dark' }).theme).toBe('white')
   expect(resolveDisplay({ theme: 'paper' }, defaults).theme).toBe('paper')
+  expect(resolveDisplay({ theme: 'xshell' }, defaults).theme).toBe('xshell')
+  expect(Object.keys(themes.xshell)).toHaveLength(21)
   expect(displayError({ theme: 'white' })).toBe('')
 })
 
 it('旧配置跟随默认显示，未知编码或异常属性拒绝保存', () => {
   expect(profileError(old)).toBe('')
-  expect(resolveDisplay(undefined, defaults)).toMatchObject({ theme: 'white', fontSize: 16, lineHeight: 1.04, keywords: [] })
+  expect(resolveDisplay(undefined, defaults)).toMatchObject({ theme: 'xterm', fontSize: 16, lineHeight: 1.04, keywords: [] })
   expect(profileError({ ...old, encoding: 'unknown' })).toBeTruthy()
   for (const invalid of [{ theme: 'bad' }, { size: 60 }, { font: 'bad' }, { keywords: 'x'.repeat(257) }, { password: 'x' }])
     expect(displayError(invalid)).toBeTruthy()
@@ -77,7 +81,7 @@ it('保存配置后分屏各用独立编码与配色，临时调整不改配置'
   const [a, b] = ws.panes.map(id => ws.session(id)!)
   expect([a.profile?.encoding, b.profile?.encoding]).toEqual(['GBK', 'Shift_JIS'])
   expect(resolveDisplay(a.display, defaults)).toMatchObject({ theme: 'paper', keywords: ['警告', 'ERROR'] })
-  expect(resolveDisplay(b.display, defaults).theme).toBe('white')
+  expect(resolveDisplay(b.display, defaults).theme).toBe('xterm')
   a.display!.theme = 'night'
   expect((await port.load()).global?.profiles).toEqual([first, second])
 })

@@ -38,7 +38,7 @@ describe('设置存储与预览', () => {
     p.cancel()
     expect(p.editing).toBe(false)
     expect(p.preview.fontSize).toBe(18)
-    expect(p.preview.theme).toBe('white')
+    expect(p.preview.theme).toBe('xterm')
     expect(p.preview.clearAfterSend).toBe(false)
     expect(calls).toEqual([])
   })
@@ -130,7 +130,7 @@ it('settingsError 逐字段校验显式层', () => {
 describe('键位层的加载与保存校验', () => {
   beforeEach(() => setActivePinia(createPinia()))
   it('加载时丢弃未知动作、非法键位和冲突项，保留清除与合法覆盖', () => {
-    const p = resolveSettings({ keyBindings: { nope:'ctrl+b', paste:'alt+v', copy:'ctrl+q', settings:'ctrl+q', split:'', submit:'ctrl+g' } })
+    const p = resolveSettings({ keyBindings: { nope:'ctrl+b', paste:'meta+v', copy:'ctrl+q', settings:'ctrl+q', split:'', submit:'ctrl+g' } })
     expect(p.keyBindings).toEqual({ copy:'ctrl+q', split:'', submit:'ctrl+g' })
     expect(resolveSettings({ keyBindings: 'bad' }).keyBindings).toEqual({})
     // 后出现的冲突项让位：settings 与已接受的 copy 同为终端 ctrl+q
@@ -139,7 +139,9 @@ describe('键位层的加载与保存校验', () => {
   it('保存前报告冲突与非法键位', () => {
     expect(settingsError({ keyBindings: { paste:'ctrl+c' } })).toContain('键位冲突')
     expect(settingsError({ keyBindings: { paste:'ctrl+v', submit:'ctrl+v' } })).toBe('')
-    expect(settingsError({ keyBindings: { paste:'alt+v' } })).toContain('键位无效')
+    expect(settingsError({ keyBindings: { paste:'meta+v' } })).toContain('键位无效')
+    expect(settingsError({ keyBindings: { paste:'alt+d' } })).toBe('')
+    expect(settingsError({ keyBindings: { paste:'alt+v' } })).toContain('键位冲突')
     expect(settingsError({ keyBindings: { nope:'ctrl+b' } })).toContain('未知动作')
     expect(settingsError({ keyBindings: { 'new-tab':'ctrl+n' } })).toContain('不支持自定义键位')
     expect(resolveSettings({ keyBindings: { 'new-tab':'ctrl+n', split:'' } }).keyBindings).toEqual({ split:'' })

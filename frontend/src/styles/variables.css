@@ -29,7 +29,6 @@
   --menu-h: 24px;
   --tools-h: 34px;
   --address-h: 27px;
-  --strip-h: 35px;
   --tab-width: 146.5px;
   --tabs-h: 28px;
   --quick-h: 30px;
@@ -65,9 +64,11 @@ main[data-palette] :is(select, textarea, option) { color: var(--text) }
 main[data-palette] option { background: var(--paper) }
 main[data-palette] :is(input,textarea)::placeholder { color: var(--muted); opacity: .85 }
 main[data-palette] .active .tab.current .tab-close:not(:hover) { color: inherit }
-main[data-palette] .tab.current .connection-dot.connected { outline: 1px solid currentColor }
+main[data-palette] .tab.current .connection-dot { outline: 1px solid currentColor }
 main[data-palette]:has(.compose:focus-within, dialog[open], .dropdown) .active .tab.current { color: var(--text) }
 main[data-palette] .editor .cm-content { color: var(--text) }
+/* Xshell 风格的菜单栏和工具栏与地址栏同为白色，其余区域使用窗口底色。 */
+main[data-style=xshell] :is(.menubar, .toolbar) { background: var(--paper) }
 
 /* 低 DPI 保持中文笔画与点击区域清晰，高 DPI 交给系统缩放。 */
 @media (max-resolution: 1.1dppx) {
@@ -79,7 +80,6 @@ main[data-palette] .editor .cm-content { color: var(--text) }
     --menu-h: 28px;
     --tools-h: 38px;
     --address-h: 31px;
-    --strip-h: 37px;
     --tabs-h: 32px;
     --tab-width: 168px;
     --quick-h: 34px;

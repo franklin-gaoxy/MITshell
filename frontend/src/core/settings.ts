@@ -1,7 +1,9 @@
+import { sampleSets, setsError, type HighlightSet } from './highlights'
 import { validFont, validLineHeight, validSize, validTheme, type FontName, type TerminalTheme } from './display'
-import { preset, styleError, styleId, type CustomStyle, type StyleId } from './style'
+import { preset, styleError, styleId, xshellStyle, type CustomStyle, type StyleId } from './style'
 import { logError } from './logging'
-import { profilesError } from './ssh'
+import { validFolder } from './catalog'
+import { defaultsError, profilesError } from './ssh'
 import { groupError, emptyGroups, copyGroups, type Group } from './commands'
 import { defineStore } from 'pinia'
 import { actionTable, actions, type Action } from './actions'
@@ -11,7 +13,7 @@ export const defaults = Object.freeze({
   fontSize: 16 as number,
   fontFamily: 'Consolas' as FontName,
   lineHeight: 1.04 as number,
-  theme: 'white' as TerminalTheme,
+  theme: 'xterm' as TerminalTheme,
   scrollback: 3000 as number,
   clearAfterSend: false as boolean,
   copyOnSelect: false as boolean, // 选中终端文字后自动写入剪贴板
@@ -26,11 +28,19 @@ export const rightClickModes: Readonly<Record<RightClick, string>> = {
 export type Preferences = typeof defaults
 export type ThemeName = Preferences['theme']
 
-// 显式保存的终端配色优先，未指定时按界面明暗选择。
+// XTerm 与 Xshell 共用 16 色，光标默认值分别保留。
+const xterm = {
+    background: '#000000', foreground: '#ffffff', cursor: '#00cd00', cursorAccent: '#000000', selectionBackground: '#264f78',
+    black: '#000000', red: '#cd0000', green: '#00cd00', yellow: '#cdcd00', blue: '#0000ee', magenta: '#cd00cd', cyan: '#00cdcd', white: '#e5e5e5',
+    brightBlack: '#7f7f7f', brightRed: '#ff0000', brightGreen: '#00ff00', brightYellow: '#ffff00', brightBlue: '#5c5cff', brightMagenta: '#ff00ff', brightCyan: '#00ffff', brightWhite: '#ffffff',
+  }
+
 export const themes: Readonly<Record<ThemeName, Record<string, string>>> = {
   white: { background: '#ffffff', foreground: '#14181f', cursor: '#006dcc', cursorAccent: '#ffffff', selectionBackground: '#bfdeff' },
   night: { background: '#000000', foreground: '#ffffff', cursor: '#00dc34', selectionBackground: '#264f78' },
   paper: { background: '#f6f3ea', foreground: '#33352f', cursor: '#1f8f6b', selectionBackground: '#c9dcd2' },
+  xterm: { ...xterm, cursor: '#00ff00' },
+  xshell: xterm,
 }
 
 type Layer = Record<string, unknown>
@@ -49,7 +59,7 @@ export function resolveSettings(...layers: unknown[]): Preferences {
       explicitTheme = true
     } else if (!explicitTheme && styleId(p.uiStyle)) {
       const dark = p.uiStyle === 'dark' || (p.uiStyle === 'custom' && (p.customStyle as CustomStyle | undefined)?.base === 'dark')
-      next.theme = dark ? 'night' : 'white'
+      next.theme = p.uiStyle === 'xshell' ? 'xshell' : dark ? 'night' : p.uiStyle === 'default' ? 'xterm' : 'white'
     }
     if (typeof p.scrollback === 'number' && Number.isInteger(p.scrollback) && p.scrollback >= 0 && p.scrollback <= 100000) next.scrollback = p.scrollback
     if (typeof p.clearAfterSend === 'boolean') next.clearAfterSend = p.clearAfterSend
@@ -118,6 +128,16 @@ export function settingsError(layer: unknown): string {
     const error = logError(p.logging)
     if (error) return error
   }
+  if ('highlightSets' in p) {
+    const error = setsError(p.highlightSets)
+    if (error) return error
+  }
+  if ('sessionDefaults' in p) {
+    const error = defaultsError(p.sessionDefaults)
+    if (error) return error
+  }
+  if ('sessionFolders' in p && (!Array.isArray(p.sessionFolders) || !p.sessionFolders.every(validFolder) ||
+    new Set(p.sessionFolders).size !== p.sessionFolders.length)) return '会话文件夹路径无效或重复'
   if ('profiles' in p) {
     const error = profilesError(p.profiles)
     if (error) return error
@@ -163,10 +183,16 @@ export const usePreferences = defineStore('preferences', {
     draft: null as Record<string, unknown> | null, // null 表示未打开；打开后为完整编辑副本
   }),
   getters: {
+    // 仅在没有自定义集合时提供示例。用户删除全部后保持为空。
+    highlightSets(state): HighlightSet[] {
+      const sets = state.saved.highlightSets
+      return sets === undefined ? sampleSets() : setsError(sets) ? [] : sets as HighlightSet[]
+    },
     uiStyle: (state): StyleId => styleId(state.saved.uiStyle) ? state.saved.uiStyle : 'default',
     customStyle: (state) => state.saved.customStyle as CustomStyle | undefined,
     activeStyle(): CustomStyle | undefined {
       if (this.uiStyle === 'custom') return this.customStyle
+      if (this.uiStyle === 'xshell') return xshellStyle
       if (this.uiStyle !== 'default') return preset(this.uiStyle)
     },
     // 预览只看编辑副本；未打开时与生效值一致，生效值始终来自已保存层。
@@ -193,6 +219,7 @@ export const usePreferences = defineStore('preferences', {
         if (!validLineHeight(this.saved.lineHeight)) delete this.saved.lineHeight
         if (styleError(this.saved.customStyle)) delete this.saved.customStyle
         if (!styleId(this.saved.uiStyle) || (this.saved.uiStyle === 'custom' && !this.saved.customStyle)) delete this.saved.uiStyle
+        if (defaultsError(this.saved.sessionDefaults)) delete this.saved.sessionDefaults
         if (typeof this.saved.showSessionsOnStartup !== 'boolean') delete this.saved.showSessionsOnStartup
         if ('logging' in this.saved && logError(this.saved.logging)) delete this.saved.logging
         this.readOnly = !!readOnly
@@ -237,7 +264,7 @@ export const usePreferences = defineStore('preferences', {
     reset() {
       if (this.draft !== null) {
         this.draft = {}
-        for (const key of ['quickGroups', 'profiles', 'customStyle']) if (key in this.saved) this.draft[key] = this.saved[key]
+        for (const key of ['quickGroups', 'profiles', 'sessionFolders', 'sessionDefaults', 'highlightSets', 'customStyle']) if (key in this.saved) this.draft[key] = this.saved[key]
         this.draft = preserveShortcuts(this.draft)
       }
     },

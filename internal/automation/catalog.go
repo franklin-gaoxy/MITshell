@@ -48,7 +48,7 @@ func profileID(p map[string]any) string {
 }
 
 func (d *Desktop) snapshot() (*catalog, string) {
-	c := &catalog{store: prefs.NewStore(d.Settings), byID: map[string]map[string]any{}}
+	c := &catalog{store: prefs.NewDirectoryStore(d.Settings), byID: map[string]map[string]any{}}
 	data := c.store.Load()
 	if data.ReadOnly || data.Notice != "" {
 		return nil, "SETTINGS_UNAVAILABLE"
@@ -92,7 +92,9 @@ func (c *catalog) target(id string) (profile, bool) {
 func (c *catalog) describe(p map[string]any) result {
 	id := profileID(p)
 	rule, ok := c.rules[id]
-	info := result{"profileId": id, "profile": p, "authorized": ok}
+	public := maps.Clone(p)
+	delete(public, "keyId")
+	info := result{"profileId": id, "profile": public, "authorized": ok}
 	if ok {
 		info["authMode"] = rule.AuthMode
 		info["commandCount"] = len(rule.AllowedCommands)
@@ -138,6 +140,14 @@ func validHeight(p map[string]any) bool {
 }
 func validProfile(p map[string]any) bool {
 	fields := maps.Clone(p)
+	// GUI 密钥引用不参与 MCP 认证，也不允许通过工具指定。
+	if v, ok := fields["keyId"]; ok {
+		id, ok := v.(string)
+		if _, err := hex.DecodeString(id); !ok || len(id) != 64 || err != nil {
+			return false
+		}
+		delete(fields, "keyId")
+	}
 	if v, ok := fields["modifiedAt"]; ok {
 		n, ok := v.(float64)
 		if !ok || n < 0 || n > 8640000000000000 || float64(int64(n)) != n {
@@ -285,6 +295,7 @@ func (d *Desktop) manage(ctx context.Context, c *catalog, tool string, a Args) r
 		changed = maps.Clone(before)
 		maps.Copy(changed, a.Patch)
 		if tool == "mitshell_copy_profile" {
+			delete(changed, "keyId")
 			c.items = append(c.items, changed)
 		} else {
 			c.items[index] = changed

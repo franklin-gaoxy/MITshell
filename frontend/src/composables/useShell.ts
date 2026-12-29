@@ -1,5 +1,6 @@
 import { computed, nextTick, reactive, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { readStyle, preset, type StyleId, type CustomStyle } from '../core/style'
+import type { HighlightSet } from '../core/highlights'
 import { displayError, type Display } from '../core/display'
 import type { Terminal } from '@xterm/xterm'
 import { createHost } from '../adapters/host'
@@ -13,6 +14,7 @@ import { usePreferences } from '../core/settings'
 import { useWorkspace, type Id } from '../core/workspace'
 import type ComposePane from '../components/command/ComposePane.vue'
 import { useLogs } from './useLogs'
+import type { Profile } from '../core/ssh'
 import { useSSH } from './useSSH'
 import { useMenus } from './useMenus'
 
@@ -22,9 +24,32 @@ export function useShell() {
   const prefs = usePreferences()
   const host = createHost()
   const composer = ref<InstanceType<typeof ComposePane>>()
-  const bars = reactive({ toolbar: true, address: true, 'session-strip': true, status: true, quick: true, compose: false })
-  const listing = ref(false)
+  const bars = reactive({ toolbar: true, address: true, status: true, quick: true, compose: false })
   const appearance = ref<{ id: Id; draft: Display }>()
+  const highlights = shallowRef<{ draft?: Display; id: Id }>()
+  const highlightError = ref('')
+  // 属性页“浏览”只回填编辑副本，工具入口固定打开时的标签。
+  function browseHighlights(draft?: Display) {
+    highlightError.value = ''
+    highlights.value = { draft, id: ws.active }
+  }
+  // 共享定义独立保存，“设置为当前组”只切换发起者的选择。
+  async function saveHighlights(sets: HighlightSet[], group?: string) {
+    const target = highlights.value
+    if (!target || prefs.saving) return
+    try {
+      await prefs.update(host.preferences, { highlightSets: sets })
+      if (target.draft) {
+        if (group) target.draft.highlightId = group
+        else if (!sets.some(/* 删除后清空选择 */ set => set.id === target.draft!.highlightId)) delete target.draft.highlightId
+      } else if (group) {
+        const session = ws.session(target.id)
+        if (session) session.display = { ...session.display, highlightId: group }
+      }
+      highlights.value = undefined
+      if (!target.draft) activate(target.id)
+    } catch (err) { highlightError.value = String(err) }
+  }
   function applyDisplay() {
     if (!appearance.value || displayError(appearance.value.draft)) return
     const { id, draft } = appearance.value
@@ -42,6 +67,7 @@ export function useShell() {
   const logs = useLogs(host, notice)
   const ssh = useSSH(host, terms, activate, notice)
   const table = computed(/* 合并用户主键位 */ () => effectiveTable(prefs.preview.keyBindings))
+  const keyManager = ref(false)
   const about = ref(false)
   const message = shallowRef<{ title: string; body: string; preview?: string; resolve?: (ok: boolean) => void }>()
   const menus = useMenus(run)
@@ -78,7 +104,7 @@ export function useShell() {
     /* 填入时显示撰写窗格 */ () => { bars.compose = true }, notice)
   // 所有模态入口都要阻断业务按键和异步抢焦点。
   function modal() {
-    return !!(refreshing.value || about.value || styleDraft.value || readingStyle.value || logs.target || appearance.value || ssh.panel || message.value || prefs.editing || listing.value || commands.panel || commands.target)
+    return !!(refreshing.value || highlights.value || keyManager.value || about.value || styleDraft.value || readingStyle.value || logs.target || appearance.value || ssh.panel || ssh.connecting || message.value || prefs.editing || commands.panel || commands.target)
   }
 
   // 使用实际生效的键位生成提示。
@@ -94,16 +120,18 @@ export function useShell() {
     if (action.startsWith('style-')) return prefs.readOnly || prefs.saving || (action === 'style-custom' && !prefs.customStyle)
     switch (action) {
       case 'logs': case 'display': case 'find': case 'dup-tab': case 'close-tab':
-      case 'sessions': case 'compose-pane': case 'fullscreen': case 'history': return !ws.session(id)
+      case 'compose-pane': case 'fullscreen': case 'history': return !ws.session(id)
       case 'paste': return !ws.session(id)?.connected
       case 'disconnect': return !ws.session(id)?.connected
-      case 'reconnect': return ws.session(id)?.connected !== false
+      case 'reconnect': return ws.session(id)?.connected !== false || !!ws.session(id)?.pending
+      case 'session-properties': return prefs.saving || !ws.session(id) || !!ws.session(id)?.pending
+      case 'default-properties': return prefs.saving
       case 'new-tab': case 'ssh': return prefs.saving
       case 'copy': return !selected.value
       case 'submit': return !ws.session(id)?.connected || !bars.compose || !ws.draftText
       case 'send-to': return !bars.compose || !ws.draftText
       case 'send-selection': return !ws.session(id)?.connected || !bars.compose || !composer.value?.selected
-      case 'settings': case 'keys': case 'mouse': case 'manage-commands': return prefs.saving
+      case 'settings': case 'keys': case 'mouse': case 'highlights': case 'manage-commands': return prefs.saving
       case 'split-right': return !ws.canArrange('right')
       case 'split-down': return !ws.canArrange('down')
       case 'split': return ws.sessions.length < 2
@@ -114,7 +142,7 @@ export function useShell() {
   // 显示当前窗口的面板勾选状态。
   function pressed(action: Action) {
     if (action.startsWith('style-')) return action === 'style-' + prefs.uiStyle
-    if (action === 'toolbar' || action === 'address' || action === 'session-strip' || action === 'status') return bars[action]
+    if (action === 'toolbar' || action === 'address' || action === 'status') return bars[action]
     if (action === 'quick-bar') return bars.quick
     if (action === 'compose-pane') return bars.compose
   }
@@ -139,15 +167,12 @@ export function useShell() {
       if (id === ws.active && !modal()) terms.get(id)?.focus()
     })
   }
-  // 原生对话框关闭时会先还焦到旧终端，待其完成后再激活新目标。
-  function choose(id: Id) {
-    listing.value = false
-    void nextTick(/* 从会话列表切换 */ () => activate(id))
-  }
   // 将宿主或剪贴板错误报告到状态区。
   function notice(err: unknown) {
     status.value = err instanceof Error ? err.message : '操作失败，请检查窗口权限'
   }
+  // 只读提示弹窗，供设置页告知键位冲突等结果。
+  function inform(body: string) { if (message.value === undefined) message.value = { title: '快捷键', body } }
   // 结束确认，取消时不发送。
   function answer(ok: boolean) {
     message.value?.resolve?.(ok)
@@ -178,9 +203,14 @@ export function useShell() {
       return result.ok
     } catch (err) { notice(err); return false }
   }
-  // 键入与粘贴只允许单目标。
+  // 键入与粘贴只允许单目标。断开后按 Enter 触发重新连接，连接提示由连接流程写入终端。
   function send(id: Id, intent: Omit<Intent, 'targets'>) {
-    if (!terms.has(id) || !ws.session(id)?.connected) return false
+    if (!terms.has(id)) return false
+    const session = ws.session(id)
+    if (!session?.connected) {
+      if (session?.profile && !session.pending && (intent.text === '\r' || intent.text === '\n')) void run('reconnect', id)
+      return false
+    }
     return deliver({ ...intent, targets: [id] })
   }
   // 单击立即发送后归还原终端焦点，填入和选目标时不抢焦点。
@@ -239,12 +269,13 @@ export function useShell() {
   const syncScreen = () => setFullscreen(!!document.fullscreenElement)
 
   // 所有界面动作在这里统一检查目标和模态锁。
-  async function run(action: Action, id: Id = ws.active) {
-    if (disabled(action, id) || (id && !ws.session(id)) || modal()) return
+  async function run(action: Action, id: Id = ws.active, profile?: Profile) {
+    const blocked = action === 'session-properties' && profile ? prefs.saving : disabled(action, id)
+    if (blocked || (id && !ws.session(id)) || modal()) return
     status.value = ''
     try {
       // 管理器重新打开时同步其他窗口和 MCP 的更新，不覆盖正在编辑的副本。
-      if (['ssh', 'new-tab', 'settings', 'mouse', 'keys'].includes(action)) {
+      if (['ssh', 'new-tab', 'session-properties', 'default-properties', 'highlights', 'settings', 'mouse', 'keys'].includes(action)) {
         refreshing.value = true
         try { await prefs.load(host.preferences) }
         finally { refreshing.value = false }
@@ -261,8 +292,9 @@ export function useShell() {
           terms.get(id)?.element?.closest('article')?.querySelector<HTMLInputElement>('.terminal-find input')?.select()
           return
         case 'new-tab': return ssh.open(id, undefined, false, true)
-        case 'sessions': listing.value = true; return
-        case 'toolbar': case 'address': case 'session-strip': case 'status': bars[action] = !bars[action]; return
+        case 'session-properties': return ssh.properties(id, false, profile)
+        case 'default-properties': return ssh.properties(id, true)
+        case 'toolbar': case 'address': case 'status': bars[action] = !bars[action]; return
         case 'logs': return logs.open(id)
         case 'ssh': return ssh.open(id)
         case 'disconnect': return ssh.disconnect(id)
@@ -281,6 +313,8 @@ export function useShell() {
         case 'split-down': ws.arrange('down'); break
         case 'fullscreen': return await fullscreen()
         case 'submit': case 'send-selection': case 'send-to': return commands.compose(action)
+        case 'manage-keys': keyManager.value = true; return
+        case 'highlights': return browseHighlights()
         case 'manage-commands': commands.error = ''; commands.panel = 'manager'; return
         case 'history': commands.panel = 'history'; return
         case 'settings': case 'mouse': case 'keys':
@@ -297,6 +331,7 @@ export function useShell() {
         case 'style-default': return applyStyle('default')
         case 'style-light': return applyStyle('light')
         case 'style-dark': return applyStyle('dark')
+        case 'style-xshell': return applyStyle('xshell')
         case 'style-custom': return applyStyle('custom')
         case 'style-import': return stylePicker.value?.click()
         case 'style-edit':
@@ -311,8 +346,14 @@ export function useShell() {
     } catch (err) { notice(err) }
   }
   // 保存失败时保留可编辑的设置副本。
-  async function savePreferences() {
-    try { await prefs.save(host.preferences) }
+  async function savePreferences(dest?: string, reuse = false) {
+    try {
+      // 仅用户确认改动目录时登记，普通保存保留原流程。
+      const port = dest === undefined ? host.preferences : {
+        ...host.preferences, save: (value: Record<string, unknown>) => host.directory.SavePreferencesAt(value, dest, reuse),
+      }
+      if (await prefs.save(port) && dest !== undefined) status.value = dest ? '数据目录将在所有窗口和 MCP 退出后，下次启动时切换' : '已取消数据目录切换'
+    }
     catch (err) { notice(err); prefs.notice = status.value }
   }
   // 窗口唯一业务快捷键入口，组合输入与编辑器按作用域分流。
@@ -354,7 +395,7 @@ export function useShell() {
     window.removeEventListener('keydown', keydown, true)
     document.removeEventListener('fullscreenchange', syncScreen)
   })
-  return { about, stylePicker, styleDraft, styleIssue, loadStyle, applyStyle, logs, appearance, applyDisplay, ssh, ws, prefs, commands, composer, bars, listing, status, activeTerm, locks, settingsPage,
-    message, answer, register, sync, activate, choose, notice, send, quick, run, savePreferences,
+  return { keyManager, highlights, highlightError, browseHighlights, saveHighlights, about, stylePicker, styleDraft, styleIssue, loadStyle, applyStyle, logs, appearance, applyDisplay, ssh, ws, prefs, commands, composer, bars, status, activeTerm, locks, settingsPage,
+    message, answer, inform, register, sync, activate, notice, send, quick, run, savePreferences,
     controls: { disabled, pressed, hint }, ...menus, context }
 }

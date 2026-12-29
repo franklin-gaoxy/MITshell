@@ -59,10 +59,23 @@ dialog.settings { width: min(796px, 96vw); height: min(566px, 94dvh) }
 .settings legend { padding-inline: var(--gap) }
 .settings .row { min-height: 32px; white-space: nowrap }
 .settings .label { width: 86px }
-.settings .keys .label { width: 82px }
 .settings .row button { min-width: 50px }
-.settings .keys .key { width: 126px; background: var(--paper) }
-.settings .keys .key:hover, .settings .keys .recording { background: var(--hover); border-color: var(--accent) }
+/* 快捷键列表：三列加右侧操作按钮，参照 Xshell 的按键对应表。 */
+.keymap-body { display: flex; align-items: stretch; gap: 10px }
+.keymap-table { flex: 1; min-width: 0; height: 348px; overflow-y: auto; border: 1px solid var(--skin-edge, var(--edge)); background: var(--paper); outline: none }
+.keymap-table:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px }
+.keymap-head, .keymap-row { display: grid; grid-template-columns: 128px minmax(72px, 1fr) 2fr }
+.keymap-head { position: sticky; top: 0; border-bottom: 1px solid var(--line); background: var(--skin-button, #e1e1e1) }
+.keymap-head span, .keymap-row span { padding: 0 6px; line-height: 24px; border-right: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.keymap-head span:last-child, .keymap-row span:last-child { border-right: 0 }
+.keymap-row { user-select: none }
+.keymap-row:hover { background: var(--hover) }
+.keymap-row.current { background: var(--accent); color: var(--on-accent, white) }
+.keymap-row.recording { box-shadow: inset 0 0 0 1px var(--accent) }
+.keymap-empty { padding: 8px; color: var(--muted) }
+.keymap-side { display: flex; flex-direction: column; flex: 0 0 116px; gap: 6px }
+.keymap-side input, .keymap-side button { width: 100%; height: 28px; min-width: 0 }
+.keymap-side .spacer { flex: 1 }
 dialog input:not([type=checkbox], [type=radio]), .settings select {
   height: 26px;
   background: var(--paper);
@@ -77,20 +90,6 @@ dialog input:not([type=checkbox], [type=radio]), .settings select {
 .settings .warn:empty { display: none }
 .settings input[type=number] { width: 98px }
 .settings select { background-color: var(--skin-button, #e1e1e1) }
-dialog.session-list { width: min(796px, 96vw); height: min(572px, 94dvh) }
-.session-search { display: flex; align-items: center; position: relative; margin: var(--inset) }
-.session-search input { margin-left: auto; width: 48% }
-.session-search .icon { position: absolute; right: var(--gap); pointer-events: none }
-.session-search input[type=search] { padding-right: 24px }
-.session-table { flex: 1; overflow: auto; margin: 0 var(--inset); background: var(--paper); border: 1px solid var(--edge) }
-.session-table table { border-collapse: collapse; width: 100%; white-space: nowrap }
-.session-table th, .session-table td { height: calc(var(--item-h) - 3px); text-align: left; font-weight: 400; padding: 0 6px; border-right: 1px solid var(--skin-line, #e6ebef) }
-.session-table th { position: sticky; top: 0; background: var(--paper); border-bottom: 1px solid var(--line) }
-.session-table img { width: var(--icon); vertical-align: middle; margin-right: var(--gap) }
-.session-table tr:hover { background: var(--hover) }
-.session-table [aria-selected=true] { background: var(--selected) }
-.session-list footer { border: none; padding: var(--inset) }
-.session-list footer button { width: 142px }
 @media (max-width: 720px) {
   .settings-body { display: grid; grid-template-columns: 110px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto }
   .settings footer { grid-column: 1 / -1; flex-direction: row; padding: 0 }

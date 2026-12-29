@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/pem"
 	"io"
 	"net"
 	"os"
@@ -248,4 +249,114 @@ func TestInteractiveSSH(t *testing.T) {
 	if m.Read(b) != "" || m.Resize(b, 10, 10) == nil {
 		t.Fatal("session survived shutdown")
 	}
+}
+
+// TestPublicKeySSH 验证密钥文件认证能建立会话，错误密钥被拒绝。
+func TestPublicKeySSH(t *testing.T) {
+	// 生成客户端密钥对并写入临时文件。
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyDir := t.TempDir()
+	sshPub, err := ssh.NewPublicKey(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 序列化 OpenSSH 格式私钥。
+	block, err := ssh.MarshalPrivateKey(priv, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	privPEM := pem.EncodeToMemory(block)
+	keyPath := filepath.Join(keyDir, "client.key")
+	if err := os.WriteFile(keyPath, privPEM, 0600); err != nil {
+		t.Fatal(err)
+	}
+	authorized := sshPub.Marshal()
+
+	// 创建仅接受公钥认证的 SSH 服务器。
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	_, hostPriv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hostSigner, err := ssh.NewSignerFromKey(hostPriv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := &ssh.ServerConfig{PublicKeyCallback: func(meta ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+		if meta.User() != "test" || string(key.Marshal()) != string(authorized) {
+			return nil, disconnected
+		}
+		return nil, nil
+	}}
+	cfg.AddHostKey(hostSigner)
+	sizes := make(chan [2]uint32, 4)
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go serve(c, cfg, sizes)
+		}
+	}()
+
+	m := NewManager(filepath.Join(keyDir, "hostkeys"))
+	defer m.Shutdown()
+	req := Request{Host: "127.0.0.1", Port: l.Addr().(*net.TCPAddr).Port, User: "test", Cols: 80, Rows: 24}
+	dial := func() (Result, error) { return m.Connect(context.Background(), req) }
+
+	// 首次连接获取指纹。
+	prompt, err := dial()
+	if err != nil || prompt.Fingerprint == "" || prompt.ID != "" {
+		t.Fatal("unknown host reached authentication", err)
+	}
+	req.Trust = prompt.Fingerprint
+
+	// 不提供密钥文件，应认证失败。
+	if _, err := dial(); err == nil {
+		t.Fatal("accepted connection without key")
+	}
+
+	// 提供正确密钥文件，应成功连接。
+	req.KeyFile = keyPath
+	res, err := dial()
+	if err != nil || res.ID == "" {
+		t.Fatal("key auth failed", err)
+	}
+	select {
+	case got := <-sizes:
+		if got != [2]uint32{80, 24} {
+			t.Fatal("wrong size", got)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("missing size")
+	}
+
+	// 提供错误密钥文件，应被拒绝。
+	_, other, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrongBlock, err := ssh.MarshalPrivateKey(other, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrongPEM := pem.EncodeToMemory(wrongBlock)
+	wrongPath := filepath.Join(keyDir, "wrong.key")
+	if err := os.WriteFile(wrongPath, wrongPEM, 0600); err != nil {
+		t.Fatal(err)
+	}
+	req.KeyFile = wrongPath
+	if _, err := dial(); err == nil {
+		t.Fatal("accepted wrong key")
+	}
+
+	m.Close(res.ID)
 }

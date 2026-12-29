@@ -20,6 +20,30 @@ import (
 	"mitshell/internal/prefs"
 )
 
+// 会话外观变更后仍可读取目录，拒绝无效的颜色、闪烁间隔和未知字段。
+func TestProfileAppearance(t *testing.T) {
+	display := map[string]any{
+		"theme": "xterm", "cursor": "#00ff00", "cursorAccent": "#000000",
+		"cursorStyle": "bar", "cursorBlink": false, "blinkMs": float64(500), "highlightId": "sample",
+	}
+	p := map[string]any{"name": "test", "group": "", "host": "example.invalid", "user": "test", "port": float64(22), "display": display}
+	if !validProfile(p) {
+		t.Fatal("valid appearance rejected")
+	}
+	for key, value := range map[string]any{"cursor": "bad", "cursorStyle": "invalid", "blinkMs": 0, "highlightId": "bad id", "extra": true} {
+		original := display[key]
+		display[key] = value
+		if validProfile(p) {
+			t.Fatalf("invalid field accepted: %s", key)
+		}
+		if original == nil {
+			delete(display, key)
+		} else {
+			display[key] = original
+		}
+	}
+}
+
 func desktopClient(t *testing.T, d Desktop, hosts string) func(string, result) result {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)

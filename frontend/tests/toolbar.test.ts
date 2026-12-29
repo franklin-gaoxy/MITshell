@@ -1,0 +1,623 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { createPinia } from 'pinia'
+import { createApp, nextTick } from 'vue'
+import App from '../src/App.vue'
+import { useWorkspace } from '../src/core/workspace'
+import { settingsError, usePreferences } from '../src/core/settings'
+import { newProfile, sessionDefaults } from '../src/core/ssh'
+
+// 使用内存偏好与模拟宿主，不加载桌面绑定或真实终端。
+const host = vi.hoisted(() => ({
+  keys: { ListKeys: vi.fn(), CreateKey: vi.fn(), PickPrivateKey: vi.fn(), ImportKey: vi.fn() },
+  directory: { DataDirectory: vi.fn(), PickDataDirectory: vi.fn(), SavePreferencesAt: vi.fn() },
+  saveCatalog: vi.fn(), saveBatch: vi.fn(), titleTheme: vi.fn(), onLogFailure: () => vi.fn(),
+  preferences: { load: vi.fn(), save: vi.fn() },
+  secrets: { LoadSecret: vi.fn(), DeleteSecret: vi.fn() },
+  ssh: { CloseSSH: vi.fn(), ConnectSSH: vi.fn() },
+}))
+vi.mock('../src/adapters/host', () => ({ createHost: () => host }))
+vi.mock('../src/components/terminal/TerminalView.vue', () => ({ default: { template: '<article />' } }))
+const first = { name: '样例', host: 'one.invalid', user: 'test', port: 22, group: '' }
+const other = { ...first, host: 'two.invalid', group: '分组' }
+const root = document.createElement('div')
+let app: ReturnType<typeof createApp>
+let saved: Record<string, unknown>
+
+// 等待动作派发、偏好加载与 Vue 更新完成。
+async function settle() {
+  await new Promise(resolve => setTimeout(resolve, 0))
+  await nextTick()
+}
+// 获取工具栏或菜单中的一个按钮。
+function button(selector: string) {
+  return root.querySelector<HTMLButtonElement>(selector)!
+}
+// 每个用例独立挂载主窗口，模拟不同会话同名的情况。
+beforeEach(async () => {
+  vi.clearAllMocks()
+  saved = { showSessionsOnStartup: false, profiles: [first, other] }
+  host.keys.ListKeys.mockResolvedValue([])
+  host.saveCatalog.mockImplementation(/* 模拟凭据和设置共同提交 */ async value => { saved = value })
+  host.saveBatch.mockImplementation(/* 模拟桌面批量提交 */ async value => { saved = value })
+  host.preferences.load.mockImplementation(async () => ({ global: saved }))
+  host.preferences.save.mockImplementation(async value => { saved = value })
+  host.ssh.CloseSSH.mockResolvedValue(undefined)
+  host.secrets.LoadSecret.mockResolvedValue({ found: false })
+  document.body.appendChild(root)
+  app = createApp(App).use(createPinia())
+  app.mount(root)
+  await settle()
+})
+// 避免窗口按键监听和悬停计时器污染后续用例。
+afterEach(() => {
+  app.unmount()
+  root.remove()
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
+
+it('工具栏顺序、禁用提示和连接状态与当前终端同步', async () => {
+  const tools = [...root.querySelectorAll<HTMLButtonElement>('.tool-item button')].slice(0, 6)
+  expect(tools.map(b => b.getAttribute('aria-label'))).toEqual(['新建会话', '打开会话管理器', '断开连接', '连接（重新连接当前会话）', '当前会话属性', '搜索终端文本'])
+  expect(tools[2].disabled).toBe(true)
+  const wrapper = tools[2].parentElement!
+  vi.spyOn(wrapper, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 20, 24, 24))
+  vi.useFakeTimers()
+  wrapper.dispatchEvent(new PointerEvent('pointerenter'))
+  await vi.advanceTimersByTimeAsync(400)
+  expect(root.querySelector('[role=tooltip]')?.textContent).toBe('断开连接')
+  wrapper.dispatchEvent(new PointerEvent('pointerleave'))
+  vi.useRealTimers()
+  const ws = useWorkspace()
+  ws.attach('ssh-test', first, '', false)
+  await nextTick()
+  expect(root.querySelector('[role=tooltip]')).toBeNull()
+  expect(tools[3].disabled).toBe(true)
+  tools[5].click()
+  expect(ws.finding).toBe('ssh-test')
+  tools[2].click()
+  await nextTick()
+  expect(host.ssh.CloseSSH).toHaveBeenCalledWith('ssh-test')
+  expect(tools[3].disabled).toBe(false)
+  tools[3].click()
+  await settle()
+  expect(root.querySelector('.ssh-login')?.textContent).toContain('重新连接')
+})
+
+it('属性箭头可选择分组内的同名会话，不会触发登录', async () => {
+  button('[aria-label="选择会话属性"]').click()
+  await nextTick()
+  button('[data-folder]').click()
+  await nextTick()
+  button('.property-menu + .property-menu button').click()
+  await settle()
+  expect(root.querySelector<HTMLInputElement>('[aria-label="主机"]')?.value).toBe(other.host)
+  expect(host.secrets.LoadSecret).not.toHaveBeenCalled()
+  expect(host.ssh.ConnectSSH).not.toHaveBeenCalled()
+})
+
+it('默认属性只预填新建表单，拒绝模板中的主机或凭据', async () => {
+  button('[aria-label="选择会话属性"]').click()
+  await nextTick()
+  button('.property-menu button:nth-child(2)').click()
+  await settle()
+  expect(root.querySelector('[aria-label="主机"]')).toBeNull()
+  const port = root.querySelector<HTMLInputElement>('[aria-label="端口号"]')!
+  port.value = '2222'
+  port.dispatchEvent(new Event('input', { bubbles: true }))
+  button('.ssh-properties .primary').click()
+  await settle()
+  expect(saved.sessionDefaults).toMatchObject({ port: 2222, user: '' })
+  expect(saved.profiles).toEqual([first, other])
+  const defaults = sessionDefaults(first)
+  expect(settingsError({ sessionDefaults: { ...defaults, host: first.host } })).toBeTruthy()
+  expect(settingsError({ sessionDefaults: { ...defaults, password: 'invalid' } })).toBeTruthy()
+  expect(newProfile({ ...defaults, port: 0 }).port).toBe(22)
+  const prefs = usePreferences()
+  prefs.open()
+  prefs.reset()
+  expect(prefs.draft?.sessionDefaults).toEqual(saved.sessionDefaults)
+  prefs.cancel()
+  button('[aria-label="新建会话"]').click()
+  await settle()
+  expect(root.querySelector<HTMLInputElement>('[aria-label="端口号"]')?.value).toBe('2222')
+  expect(root.querySelector<HTMLInputElement>('[aria-label="主机"]')?.value).toBe('')
+})
+
+it('当前属性不启动连接，双击活动标签只走一次复制连接', async () => {
+  const ws = useWorkspace()
+  ws.attach('ssh-test', first, '', false)
+  await nextTick()
+  button('[aria-label="当前会话属性"]').click()
+  await settle()
+  expect(root.querySelector<HTMLInputElement>('[aria-label="主机"]')?.value).toBe(first.host)
+  expect(host.secrets.LoadSecret).not.toHaveBeenCalled()
+  button('.ssh-properties footer button:last-child').click()
+  await settle()
+  ws.drafts['ssh-test'] = 'draft'
+  const title = button('.tab.current .tab-title')
+  title.click()
+  expect(host.secrets.LoadSecret).not.toHaveBeenCalled()
+  title.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, button: 0 }))
+  await settle()
+  expect(host.secrets.LoadSecret).toHaveBeenCalledTimes(1)
+  expect(root.querySelector('.ssh-login')?.textContent).toContain('复制 SSH 连接')
+  expect(ws.sessions).toHaveLength(1)
+  host.ssh.ConnectSSH.mockResolvedValueOnce({ id: 'ssh-copy', fingerprint: '' })
+  button('.ssh-login .primary').click()
+  await settle()
+  expect(host.ssh.ConnectSSH).toHaveBeenCalledTimes(1)
+  expect(ws.sessions.map(s => s.id)).toEqual(['ssh-test', 'ssh-copy'])
+  expect(ws.active).toBe('ssh-copy')
+  expect(ws.drafts).toEqual({ 'ssh-test': 'draft', 'ssh-copy': '' })
+  expect(host.ssh.CloseSSH).not.toHaveBeenCalled()
+})
+
+it('已记住凭据时复制并核对指纹，复用占位标签，原连接不变', async () => {
+  const ws = useWorkspace()
+  ws.attach('ssh-test', first, '', false)
+  await nextTick()
+  host.secrets.LoadSecret.mockResolvedValueOnce({ found: true, value: { method: 'password', password: '', keyFile: '' } })
+  host.ssh.ConnectSSH.mockResolvedValueOnce({ fingerprint: 'sample' }).mockResolvedValueOnce({ id: 'ssh-copy', fingerprint: '' })
+  button('.tab.current .tab-title').dispatchEvent(new MouseEvent('dblclick', { button: 0 }))
+  await settle()
+  expect(ws.sessions).toHaveLength(2)
+  expect(ws.session(ws.active)?.pending).toBe(true)
+  button('.ssh-login .primary').click()
+  await settle()
+  expect(ws.sessions.map(s => s.id)).toEqual(['ssh-test', 'ssh-copy'])
+  expect(ws.session('ssh-test')?.connected).toBe(true)
+  expect(host.ssh.CloseSSH).not.toHaveBeenCalled()
+})
+
+// 按界面文字操作，验证菜单、属性页与集合管理器的完整接线。
+function clickText(scope: string, label: string) {
+  const item = [...root.querySelectorAll<HTMLButtonElement>(scope + ' button')].find(b => b.textContent?.trim() === label)
+  expect(item, label).toBeTruthy()
+  item!.click()
+}
+
+it('默认属性可预览光标，浏览共享集后写入新建模板', async () => {
+  button('[aria-label="选择会话属性"]').click()
+  await nextTick()
+  button('.property-menu button:nth-child(2)').click()
+  await settle()
+  clickText('.ssh-properties', '外观')
+  await nextTick()
+  expect(root.querySelector('.display-preview')?.textContent).toContain('Reversed')
+  button('.ssh-properties input[value=bar]').click()
+  button('.ssh-properties [aria-label="使用闪烁的光标"]').click()
+  await nextTick()
+  expect(root.querySelector('.display-preview .bar')).toBeTruthy()
+  clickText('.ssh-properties', '突出')
+  await nextTick()
+  clickText('.ssh-properties', '浏览(B)…')
+  await nextTick()
+  clickText('.highlight-manager', '设置为当前组(C)')
+  await settle()
+  button('.ssh-properties .primary').click()
+  await settle()
+  expect(saved.sessionDefaults).toMatchObject({ display: { cursorStyle: 'bar', cursorBlink: false, highlightId: 'sample' } })
+  expect(saved.profiles).toEqual([first, other])
+})
+
+it('工具菜单维护规则，应用到当前标签不改另一个会话', async () => {
+  const ws = useWorkspace()
+  ws.attach('ssh-one', first, '', false)
+  ws.attach('ssh-two', other, 'ssh-one', false)
+  await nextTick()
+  button('[data-key=T]').click()
+  await nextTick()
+  clickText('.dropdown', '突出显示集…')
+  await settle()
+  clickText('.highlight-manager', '添加(A)')
+  await nextTick()
+  const input = root.querySelector<HTMLInputElement>('[aria-label="要强调的关键字"]')!
+  input.value = '消息'
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+  await nextTick()
+  button('.rule-editor .primary').click()
+  await nextTick()
+  clickText('.highlight-manager', '上移(U)')
+  await nextTick()
+  clickText('.highlight-manager', '设置为当前组(C)')
+  await settle()
+  expect(ws.session('ssh-one')?.display?.highlightId).toBeUndefined()
+  expect(ws.session('ssh-two')?.display?.highlightId).toBe('sample')
+  expect(usePreferences().highlightSets[0].rules[2].text).toBe('消息')
+  expect(host.ssh.ConnectSSH).not.toHaveBeenCalled()
+})
+
+it('编辑配色后取消属性页不改变原配置，取消集合编辑不写盘', async () => {
+  const ws = useWorkspace()
+  ws.attach('ssh-one', first, '', false)
+  await nextTick()
+  button('[aria-label="当前会话属性"]').click()
+  await settle()
+  clickText('.ssh-properties', '外观')
+  await nextTick()
+  clickText('.ssh-properties', '编辑(E)…')
+  await nextTick()
+  const color = root.querySelector<HTMLInputElement>('.palette-editor input[type=color]')!
+  color.value = '#f12345'
+  color.dispatchEvent(new Event('input', { bubbles: true }))
+  button('.palette-editor .primary').click()
+  await nextTick()
+  clickText('.ssh-properties', '突出')
+  await nextTick()
+  clickText('.ssh-properties', '浏览(B)…')
+  await nextTick()
+  clickText('.highlight-manager', '删除(L)')
+  await nextTick()
+  clickText('.highlight-manager', '取消')
+  await nextTick()
+  clickText('.ssh-properties', '取消')
+  await settle()
+  expect(usePreferences().highlightSets[0].rules).toHaveLength(3)
+  expect(ws.session('ssh-one')?.display).toEqual({})
+  expect(host.preferences.save).not.toHaveBeenCalled()
+})
+
+// 只在列表焦点内派发快捷键，检测是否拦截原生文本操作。
+function catalogKey(target: Element, key: string, options: KeyboardEventInit = {}) {
+  const e = new KeyboardEvent('keydown', { key, ctrlKey: true, bubbles: true, cancelable: true, ...options })
+  target.dispatchEvent(e)
+  return e.defaultPrevented
+}
+// 右键操作不依赖先点左键。
+async function rightClick(el: Element) {
+  el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: 30, clientY: 55 }))
+  await nextTick()
+}
+
+it('列表右键自动选中实际会话，Esc 只关闭菜单，属性不会连接', async () => {
+  button('[aria-label="打开会话管理器"]').click()
+  await settle()
+  button('.catalog-grid tr[aria-selected]').click()
+  const row = button('.catalog-grid tbody tr:nth-child(2)')
+  await rightClick(row)
+  expect(row.getAttribute('aria-selected')).toBe('true')
+  expect(button('.catalog-menu button:first-child').textContent).toContain('连接')
+  expect(catalogKey(button('.catalog-menu button'), 'Escape', { ctrlKey: false })).toBe(true)
+  await nextTick()
+  expect(root.querySelector('.catalog-menu')).toBeNull()
+  expect(root.querySelector('.ssh-catalog')).toBeTruthy()
+  await rightClick(row)
+  clickText('.catalog-menu', '属性…')
+  await nextTick()
+  expect(root.querySelector<HTMLInputElement>('[aria-label="主机"]')?.value).toBe(first.host)
+  expect(host.secrets.LoadSecret).not.toHaveBeenCalled()
+})
+
+it('Ctrl+C/V 可连续粘贴并选中新副本，搜索、输入法和重复按键不触发保存', async () => {
+  button('[aria-label="打开会话管理器"]').click()
+  await settle()
+  const list = button('.catalog-grid')
+  button('.catalog-grid tbody tr:nth-child(2)').click()
+  await nextTick()
+  expect(catalogKey(list, 'c')).toBe(true)
+  await nextTick()
+  expect(button('[aria-label="粘贴会话"]').disabled).toBe(false)
+  const search = button('[aria-label="搜索会话"]')
+  expect(catalogKey(search, 'c')).toBe(false)
+  expect(catalogKey(search, 'v')).toBe(false)
+  expect(catalogKey(list, 'v', { isComposing: true })).toBe(false)
+  expect(catalogKey(list, 'v', { shiftKey: true })).toBe(false)
+  catalogKey(list, 'v', { repeat: true })
+  expect(host.preferences.save).not.toHaveBeenCalled()
+  expect(catalogKey(list, 'v')).toBe(true)
+  await settle()
+  expect(button('.catalog-grid [aria-selected=true]').textContent).toContain('样例 - 副本')
+  expect(catalogKey(list, 'V')).toBe(true)
+  await settle()
+  expect(saved.profiles).toMatchObject([first, other, { ...first, name: '样例 - 副本' }, { ...first, name: '样例 - 副本 (2)' }])
+  expect(host.preferences.save).toHaveBeenCalledTimes(2)
+  expect(host.secrets.LoadSecret).not.toHaveBeenCalled()
+  expect(host.ssh.ConnectSSH).not.toHaveBeenCalled()
+})
+
+it('右键复制后可向分组粘贴，写入失败不新增，重试仍使用原副本', async () => {
+  button('[aria-label="打开会话管理器"]').click()
+  await settle()
+  await rightClick(button('.catalog-grid tbody tr:nth-child(2)'))
+  clickText('.catalog-menu', '复制Ctrl+C')
+  await nextTick()
+  const folder = button('.catalog-grid tbody tr:first-child')
+  await rightClick(folder)
+  host.preferences.save.mockRejectedValueOnce(new Error('写入失败'))
+  clickText('.catalog-menu', '粘贴Ctrl+V')
+  await settle()
+  expect(saved.profiles).toEqual([first, other])
+  expect(root.querySelector('.catalog-error')?.textContent).toContain('写入失败')
+  await rightClick(folder)
+  clickText('.catalog-menu', '粘贴Ctrl+V')
+  await settle()
+  expect(saved.profiles).toMatchObject([first, other, { ...first, group: '分组', name: '样例 - 副本' }])
+  expect(button('.catalog-grid [aria-selected=true]').textContent).toContain(first.host)
+  expect(host.secrets.LoadSecret).not.toHaveBeenCalled()
+})
+
+// 按实际输入事件更新批量表单，不调用桌面服务。
+function fillBatch(name: string, value: string) {
+  const field = root.querySelector<HTMLInputElement>('.ssh-batch input[aria-label="' + name + '"]')!
+  field.value = value
+  field.dispatchEvent(new Event('input', { bubbles: true }))
+}
+
+it('新建右侧的批量入口预览 11 台，密码独立传参并且只提交一次', async () => {
+  button('[aria-label="打开会话管理器"]').click()
+  await settle()
+  const trigger = button('.catalog-tools button:nth-child(2)')
+  expect(trigger.textContent).toContain('批量新建')
+  trigger.click()
+  await nextTick()
+  fillBatch('IP 范围', '192.0.2.100到192.0.2.110')
+  fillBatch('用户名', 'tester')
+  fillBatch('密码', 'sample-password')
+  await nextTick()
+  expect(root.querySelectorAll('.ssh-batch tbody tr')).toHaveLength(11)
+  expect(host.saveBatch).not.toHaveBeenCalled()
+  button('.ssh-batch .primary').click()
+  await settle()
+  expect(host.saveBatch).toHaveBeenCalledTimes(1)
+  expect(host.saveBatch).toHaveBeenCalledWith(saved, 11, 'sample-password')
+  expect(JSON.stringify(saved)).not.toContain('sample-password')
+  expect(saved.profiles).toHaveLength(13)
+  expect((saved.profiles as unknown[])[2]).toMatchObject({ host: '192.0.2.100', name: '192.0.2.100', user: 'tester', port: 22 })
+  expect(button('.catalog-grid [aria-selected=true]').textContent).toContain('192.0.2.100')
+  expect(root.querySelector('.ssh-batch')).toBeNull()
+  expect(host.ssh.ConnectSSH).not.toHaveBeenCalled()
+  expect(host.secrets.LoadSecret).not.toHaveBeenCalled()
+  expect(host.preferences.save).not.toHaveBeenCalled()
+})
+
+it('批量新建继承目录和模板，失败保留表单，取消不写入会话', async () => {
+  saved.sessionDefaults = { port: 2222, user: 'tester', encoding: 'GBK', display: { theme: 'paper' } }
+  button('[aria-label="打开会话管理器"]').click()
+  await settle()
+  button('.catalog-grid tbody tr:first-child').click()
+  await nextTick()
+  button('.catalog-tools button:nth-child(2)').click()
+  await nextTick()
+  fillBatch('IP 范围', '192.0.2.1-2')
+  await nextTick()
+  expect(button('.ssh-batch .primary').disabled).toBe(true)
+  fillBatch('密码', 'sample-password')
+  await nextTick()
+  host.saveBatch.mockRejectedValueOnce(new Error('版本冲突'))
+  button('.ssh-batch .primary').click()
+  await settle()
+  expect(root.querySelector('.ssh-batch [role=alert]')?.textContent).toContain('版本冲突')
+  expect(host.saveBatch.mock.calls[0][0].profiles[2]).toMatchObject({
+    group: '分组', user: 'tester', encoding: 'GBK', port: 2222, display: { theme: 'paper' },
+  })
+  expect(usePreferences().saved.profiles).toEqual([first, other])
+  clickText('.ssh-batch', '取消')
+  await settle()
+  expect(root.querySelector('.ssh-batch')).toBeNull()
+  expect(saved.profiles).toEqual([first, other])
+  expect(host.ssh.ConnectSSH).not.toHaveBeenCalled()
+})
+
+// 用内存中的三条会话和一个文件夹验证实际管理器的事件接线。
+async function openList() {
+  saved.profiles = [first, other, { ...first, name: '样例2', host: 'second.invalid', port: 2222 },
+    { ...first, name: '样例3', host: 'third.invalid', description: '保留' }]
+  button('[aria-label="打开会话管理器"]').click()
+  await settle()
+  return [...root.querySelectorAll<HTMLElement>('.catalog-grid tr[aria-selected]')]
+}
+
+it('Ctrl 点选和反选、Shift 连选，右键保留选区并一次复制粘贴多条', async () => {
+  const [folder, a, b, c] = await openList()
+  const count = () => root.querySelectorAll('.catalog-grid [aria-selected=true]').length
+  a.click()
+  c.dispatchEvent(new MouseEvent('click', { ctrlKey: true }))
+  await nextTick()
+  expect(count()).toBe(2)
+  c.dispatchEvent(new MouseEvent('click', { ctrlKey: true }))
+  await nextTick()
+  expect(count()).toBe(1)
+  a.click()
+  c.dispatchEvent(new MouseEvent('click', { shiftKey: true }))
+  await nextTick()
+  expect(count()).toBe(3)
+  await rightClick(b)
+  clickText('.catalog-menu', '批量复制Ctrl+C')
+  await nextTick()
+  await rightClick(folder)
+  clickText('.catalog-menu', '粘贴Ctrl+V')
+  await settle()
+  expect(count()).toBe(3)
+  expect(host.preferences.save).toHaveBeenCalledTimes(1)
+  expect(saved.profiles).toHaveLength(7)
+  expect(host.secrets.LoadSecret).not.toHaveBeenCalled()
+})
+
+it('Ctrl+A 排除目录和编辑框，批量修改保留其余字段，删除失败不改变列表', async () => {
+  const [folder, a] = await openList()
+  const grid = button('.catalog-grid')
+  expect(catalogKey(button('[aria-label="搜索会话"]'), 'a')).toBe(false)
+  expect(catalogKey(grid, 'a')).toBe(true)
+  await rightClick(a)
+  expect(folder.getAttribute('aria-selected')).toBe('false')
+  clickText('.catalog-menu', '批量修改属性…')
+  await nextTick()
+  button('.batch-edit [value="user"]').click()
+  const user = root.querySelector<HTMLInputElement>('.batch-edit [aria-label="用户名"]')!
+  user.value = 'edited'
+  user.dispatchEvent(new Event('input', { bubbles: true }))
+  await nextTick()
+  clickText('.batch-edit', '确定')
+  await settle()
+  expect(saved.profiles).toMatchObject([{ ...first, user: 'edited' }, other,
+    { host: 'second.invalid', user: 'edited', port: 2222 }, { user: 'edited', description: '保留' }])
+  expect(host.preferences.save).toHaveBeenCalledTimes(1)
+  await rightClick(a)
+  host.saveCatalog.mockRejectedValueOnce(new Error('配置冲突'))
+  clickText('.catalog-menu', '批量删除Delete')
+  await nextTick()
+  expect(root.querySelector('.ssh-confirm')?.textContent).toContain('3 个会话')
+  clickText('.ssh-confirm', '确认删除')
+  await settle()
+  expect(saved.profiles).toHaveLength(4)
+  expect(root.querySelector('.ssh-confirm')?.textContent).toContain('配置冲突')
+  clickText('.ssh-confirm', '确认删除')
+  await settle()
+  expect(saved.profiles).toEqual([other])
+  expect(host.saveCatalog.mock.calls[1][1]).toHaveLength(3)
+  expect(host.ssh.CloseSSH).not.toHaveBeenCalled()
+})
+
+it('新建多级空文件夹，逐级返回，移动两条会话到目标目录并迁移凭据', async () => {
+  await openList()
+  for (const name of ['机房', '生产']) {
+    button('[aria-label="新建文件夹"]').click()
+    await nextTick()
+    const field = root.querySelector<HTMLInputElement>('[aria-label="文件夹名称"]')!
+    field.value = name
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+    clickText('.folder-dialog', '确定')
+    await settle()
+  }
+  expect(saved.sessionFolders).toContain('机房\\生产')
+  button('[aria-label="上一级"]').click()
+  await nextTick()
+  expect(button('.catalog-path span').textContent).toBe('所有会话\\机房')
+  button('[aria-label="返回所有会话"]').click()
+  await nextTick()
+  const rows = [...root.querySelectorAll<HTMLElement>('.catalog-grid tr[aria-selected]')].slice(-2)
+  rows[0].click()
+  rows[1].dispatchEvent(new MouseEvent('click', { ctrlKey: true }))
+  await rightClick(rows[0])
+  clickText('.catalog-menu', '批量修改属性…')
+  await nextTick()
+  button('.batch-edit [value="group"]').click()
+  const select = root.querySelector<HTMLSelectElement>('.batch-edit select[aria-label="文件夹"]')!
+  select.value = '机房\\生产'
+  select.dispatchEvent(new Event('change', { bubbles: true }))
+  await nextTick()
+  clickText('.batch-edit', '确定')
+  await settle()
+  expect(host.saveCatalog).toHaveBeenCalledWith(saved, [
+    { from: '/样例2', to: '机房\\生产/样例2' }, { from: '/样例3', to: '机房\\生产/样例3' }])
+  expect(button('.catalog-path span').textContent).toBe('所有会话\\机房\\生产')
+})
+
+it('批量连接逐个核对指纹，跳过缺凭据项，成功后保留独立标签', async () => {
+  const ws = useWorkspace()
+  const [, a] = await openList()
+  const secret = (password: string) => ({ found: true, value: { method: 'password', password, keyFile: '' } })
+  host.secrets.LoadSecret.mockResolvedValueOnce(secret('one')).mockResolvedValueOnce({ found: false })
+    .mockResolvedValueOnce(secret('three'))
+  host.ssh.ConnectSSH.mockResolvedValueOnce({ fingerprint: 'trust-one' })
+    .mockResolvedValueOnce({ id: 'ssh-first' }).mockResolvedValueOnce({ id: 'ssh-third' })
+  catalogKey(button('.catalog-grid'), 'a')
+  await rightClick(a)
+  clickText('.catalog-menu', '批量连接Enter')
+  await settle()
+  expect(root.querySelector('.ssh-login')?.textContent).toContain('trust-one')
+  clickText('.ssh-login', '信任并连接')
+  await settle()
+  expect(root.querySelector('.ssh-login')?.textContent).toContain('样例2')
+  clickText('.ssh-login', '跳过')
+  await settle()
+  expect(host.ssh.ConnectSSH.mock.calls.map(([p]) => [p.host, p.password, p.trust])).toEqual([
+    [first.host, 'one', ''], [first.host, 'one', 'trust-one'], ['third.invalid', 'three', '']])
+  expect(ws.sessions.map(s => s.id)).toEqual(['ssh-first', 'ssh-third'])
+  expect(root.querySelector('.catalog-error')?.textContent).toContain('已跳过')
+})
+
+const sampleKey = { id: 'a'.repeat(64), name: '工作密钥', public: 'test-public', algorithm: 'ssh-ed25519', fingerprint: 'test-fingerprint' }
+
+// 模拟选取托管密钥，Vue 选择器更新会话草稿。
+async function chooseKey(scope: string) {
+  const select = root.querySelector<HTMLSelectElement>(scope + ' [aria-label="用户密钥"]')!
+  select.value = sampleKey.id
+  select.dispatchEvent(new Event('change', { bubbles: true }))
+  await nextTick()
+}
+
+it('批量新建切到密钥后不保存密码，连接使用稳定引用', async () => {
+  host.keys.ListKeys.mockResolvedValue([sampleKey])
+  button('[aria-label="打开会话管理器"]').click()
+  await settle()
+  button('.catalog-tools button:nth-child(2)').click()
+  await settle()
+  fillBatch('IP 范围', '192.0.2.1-2')
+  fillBatch('用户名', 'demo')
+  fillBatch('密码', 'discard')
+  await chooseKey('.ssh-batch')
+  expect(root.querySelector('.ssh-batch input[type=password]')).toBeNull()
+  button('.ssh-batch .primary').click()
+  await settle()
+  expect(host.saveBatch).not.toHaveBeenCalled()
+  expect(JSON.stringify(saved)).not.toContain('discard')
+  expect(saved.profiles).toMatchObject([first, other, { keyId: sampleKey.id }, { keyId: sampleKey.id }])
+  host.ssh.ConnectSSH.mockResolvedValueOnce({ id: 'ssh-key', fingerprint: '' })
+  button('.catalog-grid tr[aria-selected=true]').dispatchEvent(new MouseEvent('dblclick'))
+  await settle()
+  expect(host.secrets.LoadSecret).not.toHaveBeenCalled()
+  expect(host.ssh.ConnectSSH).toHaveBeenCalledWith(expect.objectContaining({ password: '', keyFile: 'managed:' + sampleKey.id }))
+})
+
+it('单个会话可直接添加本地密钥并保存引用', async () => {
+  host.keys.PickPrivateKey.mockResolvedValueOnce('C:\\example\\id_test')
+  host.keys.ImportKey.mockResolvedValueOnce(sampleKey)
+  button('[aria-label="新建会话"]').click()
+  await settle()
+  for (const [name, value] of [['名称', '本地导入'], ['主机', 'example.invalid'], ['用户名', 'demo']]) {
+    const field = root.querySelector<HTMLInputElement>('.ssh-properties input[aria-label="' + name + '"]')!
+    field.value = value
+    field.dispatchEvent(new Event('input'))
+  }
+  clickText('.ssh-properties', '添加…')
+  await settle()
+  document.querySelector<HTMLButtonElement>('.key-manager .primary')!.click()
+  await settle()
+  expect(host.keys.ImportKey).toHaveBeenCalledWith('id_test', 'C:\\example\\id_test', '')
+  clickText('.ssh-properties', '确定')
+  await settle()
+  expect(saved.profiles).toMatchObject([first, other, { name: '本地导入', keyId: sampleKey.id }])
+  expect(JSON.stringify(saved)).not.toContain('id_test')
+})
+
+it('工具菜单可创建密钥，界面只返回公钥', async () => {
+  host.keys.CreateKey.mockResolvedValueOnce(sampleKey)
+  button('[data-key=T]').click()
+  await nextTick()
+  clickText('.dropdown', '密钥管理…')
+  await settle()
+  clickText('.key-manager', '创建密钥…')
+  await nextTick()
+  const name = root.querySelector<HTMLInputElement>('.key-manager [aria-label="密钥名称"]')!
+  name.value = sampleKey.name
+  name.dispatchEvent(new Event('input'))
+  await nextTick()
+  clickText('.key-manager', '创建')
+  await settle()
+  expect(host.keys.CreateKey).toHaveBeenCalledWith(sampleKey.name)
+  expect(root.querySelector<HTMLTextAreaElement>('.key-manager textarea')?.value).toBe(sampleKey.public)
+})
+
+it('数据目录只在设置确认后登记，下次启动位置不写入普通偏好', async () => {
+  host.directory.DataDirectory.mockResolvedValue({ root: 'C:\\original', pending: '' })
+  host.directory.PickDataDirectory.mockResolvedValue('D:\\example')
+  for (const action of ['取消', '确定']) {
+    button('[data-key=T]').click()
+    await nextTick()
+    button('.dropdown button:last-child').click()
+    await settle()
+    clickText('.categories', '数据目录')
+    await settle()
+    clickText('.data-directory', '选择目录…')
+    await settle()
+    expect(host.directory.SavePreferencesAt).not.toHaveBeenCalled()
+    clickText('.settings footer', action)
+    await settle()
+  }
+  expect(host.directory.SavePreferencesAt).toHaveBeenCalledTimes(1)
+  expect(host.directory.SavePreferencesAt.mock.calls[0][1]).toBe('D:\\example')
+})

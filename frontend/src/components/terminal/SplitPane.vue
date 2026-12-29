@@ -44,11 +44,13 @@ function forwardContext(e: MouseEvent, id: Id) { emit('context', e, id) }
   <section ref="area" class="panes" :class="[ws.dir, { multiple: ws.panes.length > 1 }]"
     :style="{ '--terminal-bg': themes[prefs.preview.theme].background }">
     <!-- 终端按会话挂载，布局只改变 CSS 顺序和比例。 -->
-    <div v-for="s in ws.sessions" :key="s.id" v-show="ws.visible(s.id)" class="pane"
+    <div v-for="s in ws.sessions" :key="s.id" v-show="ws.visible(s.id)" class="pane" :data-pane="s.pane"
       :class="{ active: s.id === ws.active }" :style="{ order: s.pane * 2, flexGrow: ws.weights[s.pane] }">
       <TerminalTabs v-if="ws.visible(s.id) && !ws.fullscreen" :current="s.id" :group="ws.groups[s.pane]"
         @activate="emit('activate', $event)" @run="forwardAction" @context="forwardContext" />
       <slot :id="s.id" />
+      <!-- 拖动标签时标出落点所在的半边。 -->
+      <div v-if="ws.dropTarget?.pane === s.pane" class="drop-zone" :class="ws.dropTarget.side"></div>
     </div>
     <div v-for="i in ws.panes.length - 1" :key="i" role="separator" class="divider"
       :aria-orientation="horizontal ? 'vertical' : 'horizontal'" :style="{ order: i * 2 - 1 }"

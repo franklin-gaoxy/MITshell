@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { styleVars } from './core/style'
 import StyleDialog from './components/settings/StyleDialog.vue'
+import HighlightManager from './components/terminal/HighlightManager.vue'
 import DisplayPreview from './components/terminal/DisplayPreview.vue'
 import DisplayFields from './components/terminal/DisplayFields.vue'
 import { displayError } from './core/display'
@@ -10,8 +11,8 @@ import ToolBar from './components/layout/ToolBar.vue'
 import AddressBar from './components/layout/AddressBar.vue'
 import StatusBar from './components/layout/StatusBar.vue'
 import LogDialog from './components/session/LogDialog.vue'
+import KeyManager from './components/session/KeyManager.vue'
 import SSHManager from './components/session/SSHManager.vue'
-import SessionList from './components/session/SessionList.vue'
 import TerminalView from './components/terminal/TerminalView.vue'
 import SplitPane from './components/terminal/SplitPane.vue'
 import CommandManager from './components/command/CommandManager.vue'
@@ -24,17 +25,17 @@ import CommandMenu from './components/common/CommandMenu.vue'
 import AboutDialog from './components/common/AboutDialog.vue'
 import DialogFrame from './components/common/DialogFrame.vue'
 
-const { about, stylePicker, styleDraft, styleIssue, loadStyle, applyStyle, logs, appearance, applyDisplay, ssh, ws, prefs, commands, composer, bars, listing, status, activeTerm, locks, settingsPage, message, answer,
-  register, sync, activate, choose, notice, send, quick, context, run, savePreferences, controls,
+const { keyManager, highlights, highlightError, browseHighlights, saveHighlights, about, stylePicker, styleDraft, styleIssue, loadStyle, applyStyle, logs, appearance, applyDisplay, ssh, ws, prefs, commands, composer, bars, status, activeTerm, locks, settingsPage, message, answer,
+  inform, register, sync, activate, notice, send, quick, context, run, savePreferences, controls,
   popup, menu, showMenu, tabContext, select } = useShell()
 </script>
 
 <template>
-  <main v-if="prefs.ready" :style="styleVars(prefs.activeStyle)" :data-palette="prefs.activeStyle?.base" :class="{ full: ws.fullscreen }">
+  <main v-if="prefs.ready" :style="styleVars(prefs.activeStyle)" :data-palette="prefs.activeStyle?.base" :data-style="prefs.uiStyle" :class="{ full: ws.fullscreen }">
     <header v-show="!ws.fullscreen">
       <MenuBar :open="popup?.toolbar ? undefined : popup?.title" @show="showMenu" />
       <ToolBar v-show="bars.toolbar" v-bind="controls" :open="popup?.title" @run="run" @show="showMenu" />
-      <AddressBar :address="bars.address" :session-strip="bars['session-strip']" @activate="activate" @create="run('new-tab')" @connect="run('ssh')" />
+      <AddressBar :address="bars.address" @activate="activate" />
     </header>
     <div class="workspace">
       <aside v-show="!ws.fullscreen"><slot name="left" /></aside>
@@ -54,12 +55,12 @@ const { about, stylePicker, styleDraft, styleIssue, loadStyle, applyStyle, logs,
     <ComposePane v-if="ws.active" v-show="!ws.fullscreen && bars.compose" ref="composer" :hint="controls.hint('submit')"
       :private-mode="commands.privateMode" @run="run" @height="commands.resize" @privacy="commands.privateMode = !commands.privateMode" />
     <StatusBar v-show="!ws.fullscreen && bars.status" :terminal="activeTerm" :locks="locks"
-      :status="status" @logs="run('logs')" @sessions="run('sessions')" />
+      :status="status" @logs="run('logs')" />
     <div v-if="status && (ws.fullscreen || !bars.status)" class="toast" role="alert">
       {{ status }}<button title="关闭提示" @click="status = ''">确定</button>
     </div>
     <CommandMenu v-if="popup" ref="menu" v-bind="controls" :x="popup.x" :y="popup.y"
-      :items="popup.items" @select="select" />
+      :properties="popup.properties" :items="popup.items" @select="select" />
     <CommandManager v-if="commands.panel === 'manager'" :initial="commands.group" :error="commands.error"
       @save="commands.saveGroups" @cancel="commands.panel = undefined" />
     <HistoryDialog v-if="commands.panel === 'history'" :entries="commands.entries" :private-mode="commands.privateMode"
@@ -68,7 +69,7 @@ const { about, stylePicker, styleDraft, styleIssue, loadStyle, applyStyle, logs,
     <TargetDialog v-if="commands.target" :request="commands.target" @send="commands.confirmTargets" @cancel="commands.target = undefined" />
     <DialogFrame v-if="appearance" :title="'当前终端显示 · ' + ws.name(appearance.id)" @cancel="appearance = undefined">
       <div class="message">
-        <DisplayFields v-model="appearance.draft" />
+        <DisplayFields v-model="appearance.draft" @browse="browseHighlights" />
         <DisplayPreview :display="appearance.draft" />
         <p role="alert">{{ displayError(appearance.draft) || '仅影响当前标签。持久配置请在 SSH 会话管理器中保存。' }}</p>
       </div>
@@ -79,12 +80,16 @@ const { about, stylePicker, styleDraft, styleIssue, loadStyle, applyStyle, logs,
       </footer>
     </DialogFrame>
     <LogDialog v-if="logs.target" :logs="logs" />
-    <SSHManager v-if="ssh.panel" :ssh="ssh" />
-    <SessionList v-if="listing" @cancel="listing = false" @choose="choose" />
+    <SSHManager v-if="ssh.panel" :ssh="ssh" @browse="browseHighlights" />
+    <HighlightManager v-if="highlights" :error="highlightError"
+      :current="(highlights.draft ?? ws.session(highlights.id)?.display)?.highlightId"
+      :can-apply="!!highlights.draft || !!ws.session(highlights.id)"
+      @save="saveHighlights" @cancel="highlights = undefined" />
     <input ref="stylePicker" type="file" accept=".json,application/json" hidden @change="loadStyle">
     <StyleDialog v-if="styleDraft" :initial="styleDraft" :busy="prefs.saving" :error="styleIssue"
       :replacing="!!prefs.customStyle" @cancel="styleDraft = undefined" @apply="applyStyle('custom', $event)" />
-    <SettingsDialog v-if="prefs.editing" :initial-page="settingsPage" @save="savePreferences" />
+    <KeyManager v-if="keyManager" :port="ssh.host.keys" @cancel="keyManager = false" />
+    <SettingsDialog v-if="prefs.editing" :directory="ssh.host.directory" :initial-page="settingsPage" @save="savePreferences" @notice="inform" />
     <AboutDialog v-if="about" @cancel="about = false" />
     <DialogFrame v-if="message" :title="message.title" @cancel="answer(false)">
       <div class="message">{{ message.body }}<pre v-if="message.preview">{{ message.preview }}</pre></div>

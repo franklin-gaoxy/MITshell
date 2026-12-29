@@ -10,6 +10,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"mitshell/internal/automation"
+	"mitshell/internal/prefs"
 )
 
 func main() {
@@ -33,7 +34,12 @@ func main() {
 		if err != nil {
 			log.Fatal("No settings directory")
 		}
-		d := automation.Desktop{Settings: filepath.Join(cfg, "MITshell", "settings.json"), Policy: *policy, Write: *write}
+		location, err := prefs.OpenLocation(filepath.Join(cfg, "MITshell"))
+		if err != nil {
+			log.Fatal(err)
+		}
+		defer location.Close()
+		d := automation.Desktop{Settings: filepath.Join(location.Root, "settings.json"), Policy: *policy, Write: *write}
 		if *ask {
 			d.Confirm = confirm
 		}

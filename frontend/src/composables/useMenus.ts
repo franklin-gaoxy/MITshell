@@ -1,13 +1,14 @@
 import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import type { Profile } from '../core/ssh'
 import type { Action } from '../core/actions'
 import type { Id } from '../core/workspace'
 import type CommandMenu from '../components/common/CommandMenu.vue'
 
 type Items = (Action | null)[]
-interface Popup { x: number; y: number; items: Items; title?: string; id?: Id; toolbar?: boolean }
+interface Popup { x: number; y: number; items: Items; title?: string; id?: Id; toolbar?: boolean; properties?: boolean }
 
 // 协调主菜单、上下文菜单与窗口键盘入口。
-export function useMenus(run: (action: Action, id?: Id) => void) {
+export function useMenus(run: (action: Action, id?: Id, profile?: Profile) => void) {
   const popup = shallowRef<Popup>()
   const menu = ref<InstanceType<typeof CommandMenu>>()
   let previous: HTMLElement | null = null
@@ -18,11 +19,11 @@ export function useMenus(run: (action: Action, id?: Id) => void) {
     if (document.activeElement?.closest('.dropdown')) previous?.focus()
   }
   // 将下拉菜单对齐到标题左下角。
-  function showMenu(title: string, anchor: HTMLElement, items: Items) {
+  function showMenu(title: string, anchor: HTMLElement, items: Items, properties = false) {
     if (popup.value?.title === title) return dismiss()
     if (!popup.value) previous = document.activeElement as HTMLElement
     const { left, bottom } = anchor.getBoundingClientRect()
-    popup.value = { x: left, y: bottom, title, items, toolbar: !!anchor.closest('.toolbar') }
+    popup.value = { x: left, y: bottom, title, items, properties, toolbar: !!anchor.closest('.toolbar') }
   }
   // 记录右键实际点击的会话。
   function context(e: MouseEvent, id: Id, items: Items) {
@@ -30,10 +31,10 @@ export function useMenus(run: (action: Action, id?: Id) => void) {
     popup.value = { x: e.clientX, y: e.clientY, id, items }
   }
   // 关闭菜单后按捕获的目标执行。
-  function select(action: Action) {
+  function select(action: Action, profile?: Profile) {
     const target = popup.value?.id
     dismiss()
-    run(action, target)
+    run(action, target, profile)
   }
   // 点击菜单区域以外时关闭。
   function outside(e: PointerEvent) {
@@ -56,6 +57,7 @@ export function useMenus(run: (action: Action, id?: Id) => void) {
     if (e.key === 'Enter' && document.activeElement?.closest('.dropdown') && !e.repeat) return true
     e.preventDefault()
     e.stopPropagation()
+    if (popup.value.properties && menu.value?.propertyKey(e.key)) return true
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') menu.value?.navigate(e)
     else if (popup.value.title && !popup.value.toolbar && ['ArrowLeft', 'ArrowRight'].includes(e.key)) {
       const buttons = [...document.querySelectorAll<HTMLButtonElement>('.menubar button')]
@@ -77,7 +79,7 @@ export function useMenus(run: (action: Action, id?: Id) => void) {
     window.removeEventListener('resize', dismiss)
   })
   // 标签右键不预先切换活动终端。
-  function tabContext(e: MouseEvent, id: Id) { context(e, id, ['new-tab', 'dup-tab', 'logs', 'disconnect', 'reconnect', null, 'close-tab']) }
+  function tabContext(e: MouseEvent, id: Id) { context(e, id, ['new-tab', 'dup-tab', 'session-properties', 'logs', 'disconnect', 'reconnect', null, 'close-tab']) }
   return { popup, menu, showMenu, tabContext,
     openContext: context, select, handleKey }
 }

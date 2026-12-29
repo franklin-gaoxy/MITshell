@@ -1,16 +1,18 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { actionTable, chordConflicts, defaultChord, effectiveTable, formatChord, menuMnemonic, parseChord, resolveKey, type KeyContext, type Focus } from '../src/core/keys'
+import { actionTable, chordConflicts, conflictingActions, defaultChord, effectiveTable, formatChord, menuMnemonic, parseChord, resolveKey, type KeyContext, type Focus } from '../src/core/keys'
 import { defaults, resolveSettings } from '../src/core/settings'
 import { attach, splitWorkspace } from './fixtures'
 
 describe('键位弦与用户键位层', () => {
   const term = (key: string, ctrl = false, shift = false): KeyContext => ({ key, ctrl, shift, focus:'terminal' })
   it('解析与格式化', () => {
-    expect(parseChord('Ctrl+Shift+D')).toEqual({ ctrl:true, shift:true, key:'d' })
+    expect(parseChord('Ctrl+Shift+D')).toEqual({ ctrl:true, shift:true, alt:false, key:'d' })
     expect(formatChord(parseChord('ctrl+shift+d')!)).toBe('Ctrl+Shift+D')
     expect(parseChord('F12')!.key).toBe('f12')
-    for (const bad of ['', 'ctrl', 'alt+v', 'ctrl+ctrl+v', 'tab', 'f13', 'enter']) expect(parseChord(bad)).toBeNull()
+    expect(parseChord('Alt+C')).toEqual({ ctrl:false, shift:false, alt:true, key:'c' })
+    expect(formatChord(parseChord('alt+c')!)).toBe('Alt+C')
+    for (const bad of ['', 'ctrl', 'meta+v', 'ctrl+ctrl+v', 'tab', 'f13', 'enter']) expect(parseChord(bad)).toBeNull()
   })
   it('覆盖只替换主键位并保留作用域与条件，附加键位不变', () => {
     const t = effectiveTable({ paste:'', split:'ctrl+shift+k', copy:'ctrl+q' })
@@ -33,10 +35,20 @@ describe('键位弦与用户键位层', () => {
     expect(chordConflicts(parseChord('ctrl+v')!, 'settings')).toEqual(['粘贴（终端）'])
     expect(chordConflicts(parseChord('ctrl+shift+d')!, 'split', { split:'' })).toEqual([])
     expect(defaultChord('split')).toBe('ctrl+shift+d')
+    // Alt+字母可用作快捷键；主菜单占用的字母不能再用
+    expect(chordConflicts(parseChord('alt+c')!, 'copy')).toEqual([])
+    expect(chordConflicts(parseChord('alt+v')!, 'copy')).toEqual(['主菜单「查看」'])
+    expect(chordConflicts(parseChord('alt+c')!, 'copy', { paste:'alt+c' })).toEqual(['粘贴（终端）'])
+    expect(conflictingActions(parseChord('alt+v')!, 'copy', { paste:'alt+v' })).toEqual(['paste'])
+    const alt = effectiveTable({ copy:'alt+c' })
+    expect(resolveKey({ ...term('c'), alt:true, selected:true }, alt)).toBe('copy')
+    expect(resolveKey({ ...term('c'), alt:true, selected:true })).toBeUndefined()
+    expect(resolveKey({ ...term('c'), alt:true, meta:true, selected:true }, alt)).toBeUndefined()
+    expect(menuMnemonic({ ...term('c'), alt:true })).toBe('C')
     // 标签类动作没有键位，只由工具栏、菜单和标签栏触发
     expect(actionTable.filter(d => !d.bindings.length).map(d => d.id)).toEqual(['new-tab', 'dup-tab', 'close-tab', 'split-down', 'merge', 'new-window',
-      'split-right', 'quick-bar', 'compose-pane', 'style-default', 'style-light', 'style-dark', 'style-custom', 'style-edit', 'style-import',
-      'about', 'logs', 'display', 'ssh', 'disconnect', 'reconnect', 'sessions', 'toolbar', 'address', 'status', 'session-strip', 'mouse', 'keys', 'manage-commands', 'history', 'send-selection', 'send-to', 'quit'])
+      'split-right', 'quick-bar', 'compose-pane', 'style-default', 'style-light', 'style-dark', 'style-xshell', 'style-custom', 'style-edit', 'style-import',
+      'about', 'logs', 'display', 'ssh', 'disconnect', 'reconnect', 'session-properties', 'default-properties', 'toolbar', 'address', 'status', 'mouse', 'keys', 'manage-keys', 'highlights', 'manage-commands', 'history', 'send-selection', 'send-to', 'quit'])
   })
 })
 
@@ -266,4 +278,30 @@ it('仅在普通焦点下解析主菜单助记符', () => {
   expect(menuMnemonic(key)).toBe('V')
   for (const override of [{ ctrl: true }, { composing: true }, { focus: 'dialog' as const }, { key: 'F11' }, { alt: false }])
     expect(menuMnemonic({ ...key, ...override })).toBeUndefined()
+})
+
+it('拖动标签到窗格边缘拆分：标签离开原窗格形成新窗格，左右横向、上下纵向，满四格后不再拆分', () => {
+  const ws = splitWorkspace()
+  const c = attach(ws) // 标签顺序 A、c、B，c 与 A 同窗格
+  ws.focus('ssh-a')
+  expect(ws.drop(c, 'ssh-b', 'bottom')).toBe(true)
+  expect(ws.panes).toEqual(['ssh-a', 'ssh-b', c])
+  expect(ws.dir).toBe('down')
+  expect(ws.session(c)?.pane).toBe(2)
+  expect(ws.active).toBe(c)
+  // 唯一标签的窗格拖走后回收，新窗格位于目标窗格左侧
+  expect(ws.drop(c, 'ssh-a', 'left')).toBe(true)
+  expect(ws.panes).toEqual([c, 'ssh-a', 'ssh-b'])
+  expect(ws.dir).toBe('right')
+  expect(ws.session(c)?.pane).toBe(0)
+  // 拖到自己所在的唯一窗格，位置不变
+  expect(ws.drop(c, c, 'right')).toBe(false)
+  expect(ws.panes).toEqual([c, 'ssh-a', 'ssh-b'])
+  // 放到窗格中间不算落点，由界面判断；未知目标直接拒绝
+  expect(ws.drop(c, 'ssh-none', 'right')).toBe(false)
+  const d = attach(ws) // d 与 c 同窗格
+  expect(ws.drop(d, 'ssh-b', 'right')).toBe(true)
+  expect(ws.panes).toEqual([c, 'ssh-a', 'ssh-b', d])
+  expect(ws.drop(d, 'ssh-a', 'top')).toBe(false)
+  expect(ws.panes).toEqual([c, 'ssh-a', 'ssh-b', d])
 })

@@ -31,7 +31,7 @@ header::before {
 }
 header .strip { padding: 0 3px 0 10px }
 .toolbar { height: var(--tools-h); overflow-x: auto; scrollbar-width: none }
-.toolbar button, .session-strip button, .tabbar > button { flex: none; width: var(--button); height: var(--button); color: var(--ink) }
+.toolbar button, .tabbar > button { flex: none; width: var(--button); height: var(--button); color: var(--ink) }
 .toolbar .separator { height: calc(var(--button) - 4px); background: var(--skin-edge, #858585); margin-inline: 6px }
 .toolbar .tool-arrow { width: 12px; margin-left: -2px }
 .toolbar .tool-arrow .icon { width: 10px }
@@ -62,16 +62,13 @@ header .strip { padding: 0 3px 0 10px }
 }
 .address select:hover { border-color: var(--highlight) }
 .address option { color: var(--text) }
-.session-strip { height: var(--strip-h); color: var(--subtle); overflow: hidden }
-.session-strip span { overflow: hidden; text-overflow: ellipsis }
-.address.compact { margin-bottom: var(--gap) }
 
 .panes { background: var(--face); overflow: hidden }
 .panes.down { flex-direction: column; overflow-y: auto }
 .right.multiple .pane { min-width: min(120px, 23vw) }
 .down.multiple .pane { min-height: 64px }
 .full .down.multiple .pane { min-height: 0 }
-.pane { container-type: inline-size; overflow: hidden; --selection: var(--tab-passive) }
+.pane { container-type: inline-size; overflow: hidden; --selection: var(--tab-passive); position: relative }
 .pane.active { --selection: var(--tab-active) }
 main:has(.compose:focus-within, dialog[open]) .pane, body:has(.dropdown) .pane { --selection: var(--tab-passive) }
 .tabbar { height: var(--tabs-h); border-bottom: 2px solid var(--selection); overflow: hidden }
@@ -87,12 +84,23 @@ main:has(.compose:focus-within, dialog[open]) .pane, body:has(.dropdown) .pane {
   background: var(--paper);
 }
 .tab:hover { background: var(--hover) }
+.tab.dragging { opacity: .6 }
+/* 拖动标签分屏时，落点所在的半边显示强调色。 */
+.drop-zone { position: absolute; inset: 0; pointer-events: none; z-index: 10 }
+.drop-zone::before { content: ""; position: absolute; box-sizing: border-box; border: 1px dashed var(--accent); background: color-mix(in srgb, var(--accent) 25%, transparent) }
+.drop-zone.left::before, .drop-zone.right::before { top: 0; bottom: 0; width: 50% }
+.drop-zone.top::before, .drop-zone.bottom::before { left: 0; right: 0; height: 50% }
+.drop-zone.left::before { left: 0 }
+.drop-zone.right::before { right: 0 }
+.drop-zone.top::before { top: 0 }
+.drop-zone.bottom::before { bottom: 0 }
 .tab.current { background: var(--tab-passive); border-color: transparent }
 .active .tab.current { color: var(--on-tab, white); background: var(--selection); font-weight: 600 }
 .tab .tab-title { justify-content: flex-start; flex: 1; min-width: 0; padding: 0 5px 0 9px; height: 100% }
 .tab .tab-title:enabled:is(:hover,:active) { background: transparent; border-color: transparent }
-.connection-dot.connected { background: var(--accent) }
-.connection-dot { width: 8px; height: 8px; background: var(--disabled); border-radius: 50%; flex: none; margin-right: 3px }
+.connection-dot { width: 8px; height: 8px; background: #e5484d; border-radius: 50%; flex: none; margin-right: 3px }
+/* 已连接显示绿色，断开显示红色。 */
+.connection-dot.connected { background: #2fb344 }
 .tab-title span, .target, .status-text { overflow: hidden; text-overflow: ellipsis }
 .tab-close { width: 18px; height: 18px; color: var(--muted) }
 .tab-close .icon, .tabbar .step .icon, .tab-picker .icon { width: 12px; height: 12px }
@@ -210,8 +218,6 @@ main:has(.compose:focus-within, dialog[open]) .pane, body:has(.dropdown) .pane {
 .toast { position: fixed; bottom: var(--gap); right: var(--gap); max-width: 85vw; background: var(--face); padding: var(--inset); border: 1px solid var(--edge); z-index: 5 }
 .toast button { margin-left: var(--inset); color: var(--accent) }
 @media (max-height: 570px) {
-  .session-strip { height: 24px }
-  .session-strip button { height: 22px }
   .menubar { height: 24px }
 }
 @media (max-width: 850px) {
