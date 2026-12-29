@@ -6,7 +6,7 @@ import { validFolder } from './catalog'
 import { defaultsError, profilesError } from './ssh'
 import { groupError, emptyGroups, copyGroups, type Group } from './commands'
 import { defineStore } from 'pinia'
-import { actionTable, actions, type Action } from './actions'
+import { actionTable, actions, tabActions, type Action } from './actions'
 import { chordConflicts, parseChord, type KeyBindings } from './keys'
 
 export const defaults = Object.freeze({
@@ -16,6 +16,7 @@ export const defaults = Object.freeze({
   theme: 'xterm' as TerminalTheme,
   scrollback: 3000 as number,
   clearAfterSend: false as boolean,
+  confirmMultilinePaste: true as boolean, // 仅影响单个终端的原文粘贴
   copyOnSelect: false as boolean, // 选中终端文字后自动写入剪贴板
   keyBindings: Object.freeze({}) as KeyBindings, // 用户键位层，缺省为空表示全部沿用默认
   rightClick: 'menu' as 'menu' | 'paste' | 'none', // 终端右键：弹菜单 / 粘贴剪贴板 / 不执行操作
@@ -63,6 +64,7 @@ export function resolveSettings(...layers: unknown[]): Preferences {
     }
     if (typeof p.scrollback === 'number' && Number.isInteger(p.scrollback) && p.scrollback >= 0 && p.scrollback <= 100000) next.scrollback = p.scrollback
     if (typeof p.clearAfterSend === 'boolean') next.clearAfterSend = p.clearAfterSend
+    if (typeof p.confirmMultilinePaste === 'boolean') next.confirmMultilinePaste = p.confirmMultilinePaste
     if (typeof p.copyOnSelect === 'boolean') next.copyOnSelect = p.copyOnSelect
     if (p.rightClick === 'menu' || p.rightClick === 'paste' || p.rightClick === 'none') next.rightClick = p.rightClick
     if (typeof p.wordSeparator === 'string' && p.wordSeparator.length <= 64) next.wordSeparator = p.wordSeparator
@@ -75,13 +77,20 @@ export function resolveSettings(...layers: unknown[]): Preferences {
 function sanitizeKeys(raw: Layer): KeyBindings {
   const keys: KeyBindings = {}
   for (const def of actionTable) {
-    if (!def.bindings.length) continue // 标签等无键位动作不接受键位
     const v = raw[def.id]
-    if (typeof v !== 'string' || !(v === '' || parseChord(v))) continue
-    const chord = v ? parseChord(v)! : null
-    if (chord && chordConflicts(chord, def.id, keys).length) continue
-    keys[def.id] = v
+    if (def.bindings.length && typeof v === 'string' && (v === '' || parseChord(v))) keys[def.id] = v
   }
+  // 先看完整覆盖层，允许互换或重新分配已清除的默认键。无效覆盖回退后重新核对。
+  let changed: boolean
+  do {
+    changed = false
+    for (const def of [...actionTable].reverse()) {
+      const v = keys[def.id]
+      if (!v || !chordConflicts(parseChord(v)!, def.id, keys).length) continue
+      delete keys[def.id]
+      changed = true
+    }
+  } while (changed)
   return Object.freeze(keys)
 }
 
@@ -98,6 +107,7 @@ export function settingsError(layer: unknown): string {
   if ('theme' in p && !validTheme(p.theme)) return '终端主题无效'
   if ('scrollback' in p && !(typeof p.scrollback === 'number' && Number.isInteger(p.scrollback) && p.scrollback >= 0 && p.scrollback <= 100000)) return '历史行数需为 0～100000 的整数'
   if ('clearAfterSend' in p && typeof p.clearAfterSend !== 'boolean') return '发送后清空需为开关值'
+  if ('confirmMultilinePaste' in p && typeof p.confirmMultilinePaste !== 'boolean') return '多行粘贴确认需为开关值'
   if ('copyOnSelect' in p && typeof p.copyOnSelect !== 'boolean') return '选中自动复制需为开关值'
   if ('rightClick' in p && !(p.rightClick === 'menu' || p.rightClick === 'paste' || p.rightClick === 'none')) return '右键操作只能是菜单、粘贴或不执行操作'
   if ('wordSeparator' in p && !(typeof p.wordSeparator === 'string' && p.wordSeparator.length <= 64)) return '分隔符最多 64 个字符'
@@ -109,13 +119,11 @@ export function settingsError(layer: unknown): string {
       if (!actions[id as Action].bindings.length) return `「${actions[id as Action].label}」不支持自定义键位`
       if (typeof v !== 'string' || !(v === '' || parseChord(v))) return `「${actions[id as Action].label}」的键位无效`
     }
-    const accepted: KeyBindings = {}
     for (const def of actionTable) {
       const v = keys[def.id]
       if (typeof v !== 'string' || !v) continue
-      const hit = chordConflicts(parseChord(v)!, def.id, accepted)
+      const hit = chordConflicts(parseChord(v)!, def.id, keys as KeyBindings)
       if (hit.length) return `「${def.label}」与「${hit[0]}」键位冲突`
-      accepted[def.id] = v
     }
   }
   if ('uiStyle' in p && !styleId(p.uiStyle)) return '界面风格无效'
@@ -159,10 +167,18 @@ export interface PreferencesPort {
   save(global: Record<string, unknown>): Promise<void>
 }
 
-// 旧版可能已将新查找键分配给动作或命令。保留原键位，查找仍可从菜单打开。
+// 新增默认绑定时优先沿用旧版已分配的用户键位。
 function preserveShortcuts(layer: Layer): Layer {
   const keys = layer.keyBindings && typeof layer.keyBindings === 'object' ? layer.keyBindings as KeyBindings : {}
-  if ('find' in keys) return layer
+  const preserved: KeyBindings = {}
+  for (const tab of tabActions) {
+    if (tab.id in keys) continue
+    const occupied = Object.values(keys).some(/* 显式用户快捷键优先 */ value => {
+      const chord = typeof value === 'string' && parseChord(value)
+      return chord && chord.alt && !chord.ctrl && !chord.shift && chord.key === tab.bindings[0].key
+    })
+    if (occupied) preserved[tab.id] = ''
+  }
   const usesFind = (value: unknown) => {
     const chord = typeof value === 'string' && parseChord(value)
     return chord && chord.ctrl && chord.shift && chord.key === 'f'
@@ -170,7 +186,8 @@ function preserveShortcuts(layer: Layer): Layer {
   const groups = layer.quickGroups
   const occupied = Object.values(keys).some(usesFind) || (Array.isArray(groups) &&
     groups.some(g => Array.isArray(g?.items) && g.items.some((item: { shortcut?: unknown }) => usesFind(item?.shortcut))))
-  return occupied ? { ...layer, keyBindings: { find: '', ...keys } } : layer
+  if (!('find' in keys) && occupied) preserved.find = ''
+  return Object.keys(preserved).length ? { ...layer, keyBindings: { ...preserved, ...keys } } : layer
 }
 
 export const usePreferences = defineStore('preferences', {
@@ -220,6 +237,7 @@ export const usePreferences = defineStore('preferences', {
         if (styleError(this.saved.customStyle)) delete this.saved.customStyle
         if (!styleId(this.saved.uiStyle) || (this.saved.uiStyle === 'custom' && !this.saved.customStyle)) delete this.saved.uiStyle
         if (defaultsError(this.saved.sessionDefaults)) delete this.saved.sessionDefaults
+        if (typeof this.saved.confirmMultilinePaste !== 'boolean') delete this.saved.confirmMultilinePaste
         if (typeof this.saved.showSessionsOnStartup !== 'boolean') delete this.saved.showSessionsOnStartup
         if ('logging' in this.saved && logError(this.saved.logging)) delete this.saved.logging
         this.readOnly = !!readOnly

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import KeySelect from './KeySelect.vue'
 import type { KeyPort } from '../../adapters/host'
 import { validFolder } from '../../core/catalog'
@@ -12,9 +12,11 @@ import DisplayFields from '../terminal/DisplayFields.vue'
 import logo from '../../../../logo.svg'
 
 const props = defineProps<{ keys: KeyPort; initial: Profile; mode?: 'current' | 'default' | 'saved'; editing: boolean; groups: string[]; busy: boolean; error: string }>()
-const emit = defineEmits<{ cancel: []; browse: [display: NonNullable<Profile['display']>]; save: [profile: Profile]; login: [profile: Profile] }>()
+const emit = defineEmits<{ cancel: []; browse: [display: NonNullable<Profile['display']>]; save: [profile: Profile]; login: [profile: Profile]; saveConnect: [profile: Profile] }>()
 const prefs = usePreferences()
 const draft = ref({ ...props.initial, encoding: props.initial.encoding ?? 'UTF-8', display: { ...props.initial.display } })
+// 新建和切换托管密钥时明确告知保存行为，普通临时连接保持原有语义。
+const saveOnConnect = computed(() => !prefs.readOnly && (!props.editing || draft.value.keyId !== props.initial.keyId))
 const categories = [
   { name: '连接', children: ['用户身份验证', 'SSH'] },
   { name: '终端', children: ['字符编码'] },
@@ -49,6 +51,7 @@ async function submit(save: boolean) {
     return
   }
   if (save) emit('save', p)
+  else if (saveOnConnect.value) emit('saveConnect', p)
   else emit('login', p)
 }
 </script>
@@ -98,6 +101,7 @@ async function submit(save: boolean) {
             </select></label>
             <p v-if="defaults">仅预填新建会话的端口、用户名、字符编码和外观。用户名可留空。</p>
             <p v-else-if="mode === 'current'">“确定”{{ editing ? '更新已保存的会话' : '另存为新会话' }}并应用外观。连接参数下次从管理器打开时生效。</p>
+            <p v-else-if="saveOnConnect">“保存并连接”先保存会话，再登录。登录成功后默认记住所用凭据。</p>
             <p v-else>“确定”保存会话属性。“连接”仅用于本次登录。</p>
           </fieldset>
         </template>
@@ -105,7 +109,7 @@ async function submit(save: boolean) {
           <legend>登录</legend>
           <label>用户名(U):<input v-model.trim="draft.user" aria-keyshortcuts="Alt+U" aria-label="用户名" autocomplete="off"></label>
           <KeySelect v-if="!defaults" v-model="draft.keyId" :port="keys" />
-          <p>登录时可选择密码或 Public Key 认证，并勾选记住密码或私钥路径，下次直接连接。服务器允许无认证登录时可留空。</p>
+          <p>登录成功后默认记住密码或私钥路径，下次直接连接。选择托管密钥时优先使用该密钥。服务器允许无认证登录时可留空。</p>
         </fieldset>
         <fieldset v-else-if="page === 'SSH'">
           <legend>SSH 服务器</legend>
@@ -131,7 +135,7 @@ async function submit(save: boolean) {
       </section>
       <footer>
         <button class="primary" :disabled="prefs.readOnly" @click="submit(true)">确定</button>
-        <button v-if="!defaults" @click="submit(false)">连接</button>
+        <button v-if="!defaults" @click="submit(false)">{{ saveOnConnect ? '保存并连接' : '连接' }}</button>
         <button @click="emit('cancel')">取消</button>
       </footer>
     </div>

@@ -15,6 +15,14 @@ function fakePort(initial: Record<string, unknown> | null = null) {
 
 describe('设置存储与预览', () => {
   beforeEach(() => setActivePinia(createPinia()))
+  it('历史 Alt+数字保留用户动作，重新分配标签键位不受动作表顺序影响', async () => {
+    const p = usePreferences()
+    await p.load(fakePort({ keyBindings: { paste: 'Alt+1' } }).port)
+    expect(p.effective.keyBindings).toMatchObject({ paste: 'Alt+1', 'tab-1': '' })
+    const keyBindings = { 'tab-1': 'Alt+2', 'tab-2': 'Alt+1' }
+    expect(settingsError({ keyBindings })).toBe('')
+    expect(resolveSettings({ keyBindings }).keyBindings).toEqual(keyBindings)
+  })
   it('加载后生效值来自已保存覆盖项，其余回落默认', async () => {
     const p = usePreferences()
     await p.load(fakePort({ fontSize: 18, theme: 'paper' }).port)
@@ -117,6 +125,9 @@ it('settingsError 逐字段校验显式层', () => {
   expect(settingsError({ theme: 'red' })).toContain('主题')
   expect(settingsError({ clearAfterSend: 'yes' })).toContain('清空')
   expect(settingsError({ scrollback: -1 })).toContain('历史行数')
+  expect(settingsError({ confirmMultilinePaste: 'false' })).toContain('多行粘贴')
+  expect(resolveSettings({ confirmMultilinePaste: 'false' }).confirmMultilinePaste).toBe(true)
+  expect(resolveSettings({ confirmMultilinePaste: false }).confirmMultilinePaste).toBe(false)
   expect(settingsError({ copyOnSelect: 'on' })).toContain('选中自动复制')
   expect(settingsError({ rightClick: 'delete' })).toContain('右键')
   expect(settingsError({ wordSeparator: 'x'.repeat(65) })).toContain('分隔符')

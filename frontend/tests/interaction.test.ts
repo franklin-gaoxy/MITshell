@@ -175,7 +175,7 @@ describe('焦点与按键', () => {
   it('动作表键位与解析器一致', () => {
     for (const def of actionTable) for (const b of def.bindings) {
       expect(resolveKey({
-        key:b.key, ctrl:b.ctrl, shift:b.shift,
+        key:b.key, ctrl:b.ctrl, shift:b.shift, alt:b.alt,
         focus:(b.scopes?.[0] ?? 'terminal') as Focus,
         selected:b.when === 'selected' || undefined,
         fullscreen:b.when === 'fullscreen-only' || undefined,
@@ -202,7 +202,7 @@ it('并排、单窗和全屏切换不丢失焦点目标与独立草稿', () => {
 it('设置逐字段覆盖，错误值回落，保留 false 和 0，忽略未知字段', () => {
   const p = resolveSettings({fontSize:19,theme:'paper',clearAfterSend:true},
     {fontSize:-1,theme:'bad',clearAfterSend:false,scrollback:0,privateKey:'no'})
-  expect(p).toEqual({fontSize:19,fontFamily:'Consolas',lineHeight:1.04,theme:'paper',clearAfterSend:false,scrollback:0,copyOnSelect:false,keyBindings:{},
+  expect(p).toEqual({fontSize:19,fontFamily:'Consolas',lineHeight:1.04,theme:'paper',clearAfterSend:false,scrollback:0,copyOnSelect:false,confirmMultilinePaste:true,keyBindings:{},
     rightClick:'menu',wordSeparator:defaults.wordSeparator})
   expect(resolveSettings(null)).toEqual(defaults)
 })

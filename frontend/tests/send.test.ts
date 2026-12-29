@@ -27,7 +27,7 @@ describe('发送协议', () => {
     await h.dispatch({ targets:['demo-b'], source:'paste', text:'a\nb' })
     expect(h.confirm).toHaveBeenCalledOnce()
     // 确认回调拿到原始文本用于预览，目标列表与多行标记不变
-    expect(h.confirm).toHaveBeenCalledWith(['demo-b'], true, 'a\nb', false)
+    expect(h.confirm).toHaveBeenCalledWith(['demo-b'], true, 'a\nb', false, 'paste')
     expect(h.send).not.toHaveBeenCalled()
   })
   it('禁止原始键入群发', async () => {

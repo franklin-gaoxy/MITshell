@@ -110,7 +110,7 @@ describe('一次性群发', () => {
     ids.splice(0, 3, 'B')
     expect(await pending).toEqual({ ok: false, count: 2, failures: [{ id: 'C', reason: '不可写' }] })
     expect(confirm).toHaveBeenCalledTimes(2)
-    expect(confirm).toHaveBeenCalledWith(['A', 'C'], true, request.text, true)
+    expect(confirm).toHaveBeenCalledWith(['A', 'C'], true, request.text, true, 'composer')
     expect(send).toHaveBeenCalledTimes(2)
     expect(write).toHaveBeenCalledExactlyOnceWith('A', '选\n区\r')
   })

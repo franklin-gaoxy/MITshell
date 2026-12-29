@@ -39,7 +39,7 @@ export function secretError(value: unknown): string {
   return ''
 }
 
-// 服务器拒绝凭据或私钥无法读取时，已记住的凭据失效，需要重新输入；网络、指纹等问题保留凭据。
+// 区分认证问题与网络、指纹等错误。私钥不可用时保留原路径供用户重试。
 export function rejected(error: string) {
   return error.includes('SSH 认证未完成') || error.includes('无法加载私钥')
 }

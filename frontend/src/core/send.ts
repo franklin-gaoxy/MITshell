@@ -11,7 +11,7 @@ export type Intent = {
   execute?: boolean
 }
 // text 供确认界面预览内容；确认期间不得据此改写目标。
-export type Confirm = (targets: readonly string[], multiline: boolean, text: string, execute: boolean) => Promise<boolean>
+export type Confirm = (targets: readonly string[], multiline: boolean, text: string, execute: boolean, source: Source) => Promise<boolean>
 
 // Each session owns its own queue. Nothing inside an await reads the active pane.
 export function createDispatcher(port: Transport, confirm: Confirm) {
@@ -50,7 +50,7 @@ export function createDispatcher(port: Transport, confirm: Confirm) {
     if (raw && (ids.length !== 1 || execute)) throw new Error('原始输入只能发往一个目标，禁止追加回车')
     if (!text.length) return []
     const multiline = source !== 'terminal' && /[\r\n]/.test(text)
-    if ((ids.length > 1 || multiline) && !(await confirm(ids, multiline, text, !!execute))) return []
+    if ((ids.length > 1 || multiline) && !(await confirm(ids, multiline, text, !!execute, source))) return []
     const payload = execute && !/[\r\n]$/.test(text) ? text + '\r' : text
     const results = await Promise.allSettled(ids.map(sessionId =>
       enqueue({ version: 1, sessionId, source, text: payload })))

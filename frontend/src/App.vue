@@ -94,6 +94,10 @@ const { keyManager, highlights, highlightError, browseHighlights, saveHighlights
     <DialogFrame v-if="message" :title="message.title" @cancel="answer(false)">
       <div class="message">{{ message.body }}<pre v-if="message.preview">{{ message.preview }}</pre></div>
       <footer>
+        <label v-if="message.rememberPaste !== undefined" class="remember-paste">
+          <input v-model="message.rememberPaste" type="checkbox" :disabled="prefs.readOnly || prefs.saving">
+          记住选择，下次直接发送
+        </label>
         <button v-if="message.resolve" @click="answer(true)">发送</button>
         <button autofocus class="primary" @click="answer(false)">{{ message.resolve ? '取消' : '确定' }}</button>
       </footer>

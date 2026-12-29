@@ -75,6 +75,10 @@ function setClear(e: Event) {
 function setCopyOnSelect(e: Event) {
   if (prefs.draft !== null) prefs.draft.copyOnSelect = (e.target as HTMLInputElement).checked
 }
+// 在设置副本中恢复或关闭多行粘贴提示。
+function setPasteConfirmation(e: Event) {
+  if (prefs.draft) prefs.draft.confirmMultilinePaste = (e.target as HTMLInputElement).checked
+}
 // 切换右键行为。
 function setRightClick(e: Event) {
   if (prefs.draft !== null) prefs.draft.rightClick = (e.target as HTMLSelectElement).value
@@ -220,6 +224,8 @@ function listKey(e: KeyboardEvent, index: number) {
             <legend>复制与粘贴</legend>
             <label class="row"><input type="checkbox" :checked="prefs.preview.copyOnSelect" @change="setCopyOnSelect">
               选中终端文字后自动复制</label>
+            <label class="row"><input type="checkbox" :checked="prefs.preview.confirmMultilinePaste" @change="setPasteConfirmation">
+              向终端粘贴多行内容时确认发送</label>
             <label class="row">
               <span class="label">右键按钮</span>
               <select :value="prefs.preview.rightClick" @change="setRightClick">

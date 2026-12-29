@@ -12,12 +12,18 @@ const host = vi.hoisted(() => ({
   keys: { ListKeys: vi.fn(), CreateKey: vi.fn(), PickPrivateKey: vi.fn(), ImportKey: vi.fn() },
   directory: { DataDirectory: vi.fn(), PickDataDirectory: vi.fn(), SavePreferencesAt: vi.fn() },
   saveCatalog: vi.fn(), saveBatch: vi.fn(), titleTheme: vi.fn(), onLogFailure: () => vi.fn(),
+  transport: { send: vi.fn() },
   preferences: { load: vi.fn(), save: vi.fn() },
-  secrets: { LoadSecret: vi.fn(), DeleteSecret: vi.fn() },
+  secrets: { LoadSecret: vi.fn(), SaveSecret: vi.fn(), DeleteSecret: vi.fn() },
   ssh: { CloseSSH: vi.fn(), ConnectSSH: vi.fn() },
 }))
 vi.mock('../src/adapters/host', () => ({ createHost: () => host }))
-vi.mock('../src/components/terminal/TerminalView.vue', () => ({ default: { template: '<article />' } }))
+// 记录终端组件的事件入口，按需模拟输入，避免连接真实服务器。
+const terminalEvents = vi.hoisted(() => vi.fn())
+vi.mock('../src/components/terminal/TerminalView.vue', () => ({ default: {
+  template: '<article />', props: ['onRegister', 'onSend'],
+  setup(props: unknown) { terminalEvents(props) },
+} }))
 const first = { name: '样例', host: 'one.invalid', user: 'test', port: 22, group: '' }
 const other = { ...first, host: 'two.invalid', group: '分组' }
 const root = document.createElement('div')
@@ -620,4 +626,233 @@ it('数据目录只在设置确认后登记，下次启动位置不写入普通�
   }
   expect(host.directory.SavePreferencesAt).toHaveBeenCalledTimes(1)
   expect(host.directory.SavePreferencesAt.mock.calls[0][1]).toBe('D:\\example')
+})
+
+
+// 走窗口捕获入口，验证切换时只定位现有标签，不产生连接或键盘输入。
+it('Alt+数字按当前窗格编号定位，可改键、清除和恢复，组合态不触发', async () => {
+  const ws = useWorkspace()
+  for (let i = 1; i <= 10; i++) ws.attach('ssh-' + i, { ...first, name: String(i) }, ws.active, false)
+  await nextTick()
+  const target = button('.tab.current .tab-title')
+  const alt = (key: string, opts: KeyboardEventInit = {}) => catalogKey(target, key, { ctrlKey: false, altKey: true, ...opts })
+  expect(alt('1')).toBe(true)
+  expect(ws.active).toBe('ssh-1')
+  expect(alt('2', { isComposing: true })).toBe(false)
+  expect(ws.active).toBe('ssh-1')
+  alt('0')
+  expect(ws.active).toBe('ssh-10')
+  const prefs = usePreferences()
+  await prefs.update(host.preferences, { keyBindings: { 'tab-2': 'Alt+Q', 'tab-1': '' } })
+  expect(alt('2')).toBe(false)
+  expect(alt('1')).toBe(false)
+  expect(alt('q')).toBe(true)
+  expect(ws.active).toBe('ssh-2')
+  ws.split('right', 'ssh-4')
+  ws.focus('ssh-4')
+  await prefs.update(host.preferences, { keyBindings: {} })
+  await nextTick()
+  catalogKey(button('.tab.current .tab-title'), '2', { ctrlKey: false, altKey: true })
+  expect(ws.active).toBe('ssh-4')
+  expect(ws.sessions).toHaveLength(10)
+  expect(host.ssh.ConnectSSH).not.toHaveBeenCalled()
+})
+
+// 模拟重启并重新加载同一份内存凭据，不访问用户真实配置。
+it.each(['key', 'password'])('手动 %s 登录核对指纹后默认记住，下次启动无需重填', async method => {
+  const savedSecrets = new Map()
+  host.secrets.SaveSecret.mockImplementation(async (name, value) => { savedSecrets.set(name, value) })
+  host.secrets.LoadSecret.mockImplementation(async name => ({ found: savedSecrets.has(name), value: savedSecrets.get(name) }))
+  host.ssh.ConnectSSH.mockResolvedValueOnce({ fingerprint: 'test-fingerprint' })
+    .mockResolvedValueOnce({ id: 'ssh-first' }).mockResolvedValueOnce({ id: 'ssh-again' })
+  // 通过会话管理器双击原会话。
+  async function open() {
+    button('[aria-label="打开会话管理器"]').click()
+    await settle()
+    button('.catalog-grid tbody tr:nth-child(2)').dispatchEvent(new MouseEvent('dblclick'))
+    await settle()
+  }
+  await open()
+  if (method === 'key') {
+    button('.ssh-login input[value="key"]').click()
+    await nextTick()
+  }
+  const field = root.querySelector<HTMLInputElement>(method === 'key' ? '[aria-label="私钥文件"]' : '.ssh-login input[type=password]')!
+  field.value = method === 'key' ? 'C:\\example\\private' : 'example'
+  field.dispatchEvent(new Event('input'))
+  const expected = { method, password: method === 'key' ? '' : field.value, keyFile: method === 'key' ? field.value : '' }
+  button('.ssh-login .primary').click()
+  await settle()
+  expect(savedSecrets.size).toBe(0)
+  clickText('.ssh-login', '信任并连接')
+  await settle()
+  expect(savedSecrets.get('/样例')).toEqual(expected)
+  app.unmount()
+  app = createApp(App).use(createPinia())
+  app.mount(root)
+  await settle()
+  await open()
+  expect(root.querySelector('.ssh-login')).toBeNull()
+  expect(host.ssh.ConnectSSH).toHaveBeenCalledTimes(3)
+  expect(host.ssh.ConnectSSH.mock.calls[2][0]).toMatchObject({ password: expected.password, keyFile: expected.keyFile, trust: '' })
+  expect(host.secrets.SaveSecret).toHaveBeenCalledTimes(1)
+})
+
+it('快捷键设置可以录制并保存标签动作', async () => {
+  button('[data-key=T]').click()
+  await nextTick()
+  clickText('.dropdown', '快捷键设置…')
+  await settle()
+  const rows = [...root.querySelectorAll('.keymap-row')]
+  const row = rows.find(item => item.textContent?.includes('切换到第 2 个标签页'))!
+  expect(row.textContent).toContain('Alt+2')
+  row.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+  await nextTick()
+  catalogKey(row, '2', { ctrlKey: true })
+  await nextTick()
+  clickText('.settings footer', '确定')
+  await settle()
+  expect(saved.keyBindings).toMatchObject({ 'tab-2': 'Ctrl+2' })
+})
+
+it('新建会话直接保存并连接，认证失败不保存，切换到私钥时不夹带密码', async () => {
+  host.ssh.ConnectSSH.mockReset().mockRejectedValueOnce(new Error('SSH 认证未完成'))
+    .mockResolvedValueOnce({ id: 'ssh-retry' })
+  button('[aria-label="新建会话"]').click()
+  await settle()
+  for (const [name, value] of [['名称', '新连接'], ['主机', 'example.invalid'], ['用户名', 'demo']]) {
+    const field = root.querySelector<HTMLInputElement>('.ssh-properties input[aria-label="' + name + '"]')!
+    field.value = value
+    field.dispatchEvent(new Event('input'))
+  }
+  clickText('.ssh-properties', '保存并连接')
+  await settle()
+  expect(saved.profiles).toMatchObject([first, other, { name: '新连接' }])
+  const input = root.querySelector<HTMLInputElement>('.ssh-login input[type=password]')!
+  input.value = 'discard'
+  input.dispatchEvent(new Event('input'))
+  button('.ssh-login .primary').click()
+  await settle()
+  expect(host.secrets.SaveSecret).not.toHaveBeenCalled()
+  input.value = 'discard'
+  input.dispatchEvent(new Event('input'))
+  button('.ssh-login input[value="key"]').click()
+  await nextTick()
+  const path = root.querySelector<HTMLInputElement>('[aria-label="私钥文件"]')!
+  path.value = 'C:\\example\\key'
+  path.dispatchEvent(new Event('input'))
+  button('.ssh-login .primary').click()
+  await settle()
+  expect(host.ssh.ConnectSSH.mock.calls[1][0]).toMatchObject({ password: '', keyFile: path.value })
+  expect(host.secrets.SaveSecret).toHaveBeenCalledWith('/新连接', { method: 'key', password: '', keyFile: path.value })
+  expect(JSON.stringify(saved)).not.toContain('discard')
+  expect(JSON.stringify(saved)).not.toContain('example\\\\key')
+})
+
+it('取消记住只登录本次，既不写入也不删除凭据', async () => {
+  host.ssh.ConnectSSH.mockReset().mockResolvedValueOnce({ id: 'ssh-once' })
+  button('[aria-label="打开会话管理器"]').click()
+  await settle()
+  button('.catalog-grid tbody tr:nth-child(2)').dispatchEvent(new MouseEvent('dblclick'))
+  await settle()
+  const remember = root.querySelector<HTMLInputElement>('.ssh-login input[type=checkbox]')!
+  expect(remember.checked).toBe(true)
+  remember.click()
+  button('.ssh-login .primary').click()
+  await settle()
+  expect(useWorkspace().active).toBe('ssh-once')
+  expect(host.secrets.SaveSecret).not.toHaveBeenCalled()
+  expect(host.secrets.DeleteSecret).not.toHaveBeenCalled()
+})
+
+// 在离线状态挂载模拟终端，再启用发送，所有回执只在内存生成。
+async function pasteFixture() {
+  const ws = useWorkspace()
+  const id = 'ssh-paste'
+  ws.attach(id, first, '', false)
+  ws.session(id)!.connected = false
+  await nextTick()
+  const events = terminalEvents.mock.lastCall![0]
+  // 状态栏订阅模拟光标与尺寸变化。
+  const subscribe = () => ({ dispose: vi.fn() })
+  events.onRegister(id, { hasSelection: vi.fn().mockReturnValue(false), focus: vi.fn(), cols: 80, rows: 24,
+    buffer: { active: { cursorX: 0, cursorY: 0 } }, onCursorMove: subscribe, onResize: subscribe })
+  ws.session(id)!.connected = true
+  host.transport.send.mockResolvedValue({ sessionId: id, output: '' })
+  const text = 'first\r\nsecond\n'
+  // 模拟终端组件提交的原文。
+  const paste = () => events.onSend(id, { source: 'paste', text })
+  return { id, text, paste }
+}
+
+it('多行粘贴仅勾选并发送后记住，重载后直发原文，设置可恢复确认', async () => {
+  const { id, text, paste } = await pasteFixture()
+  const prefs = usePreferences()
+  const before = { ...saved }
+  const cancelled = paste()
+  await nextTick()
+  button('.remember-paste input').click()
+  clickText('dialog footer', '取消')
+  expect(await cancelled).toBe(false)
+  expect(host.preferences.save).not.toHaveBeenCalled()
+  expect(host.transport.send).not.toHaveBeenCalled()
+  const pending = paste()
+  await nextTick()
+  const box = root.querySelector<HTMLInputElement>('.remember-paste input')!
+  expect(box.checked).toBe(false)
+  box.click()
+  clickText('dialog footer', '发送')
+  expect(await pending).toBe(true)
+  expect(saved).toEqual({ ...before, confirmMultilinePaste: false })
+  await prefs.load(host.preferences)
+  expect(await paste()).toBe(true)
+  expect(host.transport.send).toHaveBeenCalledTimes(2)
+  expect(host.transport.send).toHaveBeenLastCalledWith({ version: 1, sessionId: id, source: 'paste', text })
+  expect(root.querySelector('.message')).toBeNull()
+
+  prefs.open()
+  await nextTick()
+  clickText('.categories', '键盘和鼠标')
+  await nextTick()
+  const restore = [...root.querySelectorAll('label')].find(el => el.textContent?.includes('多行内容'))!.querySelector('input')!
+  expect(restore.checked).toBe(false)
+  restore.click()
+  await nextTick()
+  clickText('.settings footer', '确定')
+  await settle()
+  expect(saved.confirmMultilinePaste).toBe(true)
+  const again = paste()
+  await nextTick()
+  clickText('dialog footer', '发送')
+  expect(await again).toBe(true)
+  expect(saved.confirmMultilinePaste).toBe(true)
+})
+
+it('记忆写入失败不重发，下一次仍确认', async () => {
+  const { paste } = await pasteFixture()
+  host.preferences.save.mockRejectedValueOnce(new Error('模拟只读'))
+  const pending = paste()
+  await nextTick()
+  button('.remember-paste input').click()
+  clickText('dialog footer', '发送')
+  expect(await pending).toBe(true)
+  const again = paste()
+  await nextTick()
+  button('dialog .caption button').click()
+  expect(await again).toBe(false)
+  expect(host.transport.send).toHaveBeenCalledTimes(1)
+})
+
+it('粘贴免确认不跳过其他来源的多行确认', async () => {
+  const { id, text } = await pasteFixture()
+  await usePreferences().update(host.preferences, { confirmMultilinePaste: false })
+  for (const source of ['composer', 'quick', 'history', 'shortcut']) {
+    const pending = terminalEvents.mock.lastCall![0].onSend(id, { source, text })
+    await nextTick()
+    expect(root.querySelector('dialog pre')?.textContent).toBe(text)
+    expect(root.querySelector('.remember-paste')).toBeNull()
+    clickText('dialog footer', '取消')
+    expect(await pending).toBe(false)
+  }
+  expect(host.transport.send).not.toHaveBeenCalled()
 })

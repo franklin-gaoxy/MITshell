@@ -69,7 +69,7 @@ export function useShell() {
   const table = computed(/* 合并用户主键位 */ () => effectiveTable(prefs.preview.keyBindings))
   const keyManager = ref(false)
   const about = ref(false)
-  const message = shallowRef<{ title: string; body: string; preview?: string; resolve?: (ok: boolean) => void }>()
+  const message = ref<{ title: string; body: string; preview?: string; rememberPaste?: boolean; resolve?: (ok: boolean) => void }>()
   const menus = useMenus(run)
   watch(() => prefs.ready ? prefs.activeStyle?.base ?? 'light' : undefined, base => host.titleTheme(base))
   const stylePicker = ref<HTMLInputElement>()
@@ -175,13 +175,22 @@ export function useShell() {
   function inform(body: string) { if (message.value === undefined) message.value = { title: '快捷键', body } }
   // 结束确认，取消时不发送。
   function answer(ok: boolean) {
-    message.value?.resolve?.(ok)
+    const pending = message.value
     message.value = undefined
+    pending?.resolve?.(ok)
+    // 保存选项与发送独立，写入偏好失败也不重发粘贴内容。
+    if (ok && pending?.rememberPaste) {
+      void prefs.update(host.preferences, { confirmMultilinePaste: false }).catch(
+        /* 保留原来的确认策略 */ () => { status.value = '未能记住多行粘贴选择，下次仍会提示' })
+    }
   }
   // 多行确认固定目标与原文，不允许叠加两个模态窗口。
-  const dispatch = createDelivery(host.transport, (ids, multiline, text, execute) => new Promise(/* 等待明确确认 */ resolve => {
+  const dispatch = createDelivery(host.transport, (ids, multiline, text, execute, source) => new Promise(/* 等待明确确认 */ resolve => {
     if (modal()) return resolve(false)
+    const paste = source === 'paste' && multiline && ids.length === 1 && !execute
+    if (paste && !prefs.preview.confirmMultilinePaste) return resolve(true)
     message.value = {
+      rememberPaste: paste ? false : undefined,
       title: '确认发送', body: (multiline ? '内容包含换行。' : '') + (execute ? '发送并回车' : '仅发送原文') +
         '，共 ' + ids.length + ' 个会话：\n' +
         ids.map(/* 展示确认时的原目标 */ id => ws.name(id) + ' (' + ws.address(id) + ')').join('\n'),
@@ -274,6 +283,14 @@ export function useShell() {
     if (blocked || (id && !ws.session(id)) || modal()) return
     status.value = ''
     try {
+      // 标签编号按当前窗格计算。找不到对应编号时保持原焦点，不把按键发给远端。
+      const tabIndex = actions[action].tabIndex
+      if (tabIndex !== undefined) {
+        const session = ws.session(id)
+        const target = session && ws.groups[session.pane]?.[tabIndex]
+        if (target) activate(target.id)
+        return
+      }
       // 管理器重新打开时同步其他窗口和 MCP 的更新，不覆盖正在编辑的副本。
       if (['ssh', 'new-tab', 'session-properties', 'default-properties', 'highlights', 'settings', 'mouse', 'keys'].includes(action)) {
         refreshing.value = true

@@ -8,7 +8,7 @@ import { credentialKey, normalizeSecret, rejected, rejectedKeyMessage, rejectedM
 
 // prompt 表示对话框恢复后直接显示登录框，不再自动重连。
 type PropertyEditor = { index: number; profile: Profile; mode: 'current' | 'default' | 'saved' }
-type Panel = { multiple?: boolean; editor?: PropertyEditor; anchor: string; fresh: boolean; initial?: Profile; reconnect: boolean; prompt?: { method: Secret['method']; secret?: Secret } }
+type Panel = { multiple?: boolean; editor?: PropertyEditor; anchor: string; fresh: boolean; initial?: Profile; reconnect: boolean; prompt?: { method: Secret['method']; secret?: Secret; keyFile?: string } }
 
 export function useSSH(host: ReturnType<typeof createHost>, terms: Map<string, Terminal>,
   activate: (id: string) => void, notice: (err: unknown) => void) {
@@ -80,7 +80,7 @@ export function useSSH(host: ReturnType<typeof createHost>, terms: Map<string, T
   // rejected 表示服务器拒绝了凭据；failed 为网络、主机密钥等其他原因，原因写入 error。
   // hide 为真时立即关闭对话框，连接提示直接写入终端；未能连上则恢复对话框说明原因。
   type Outcome = 'connected' | 'trust' | 'rejected' | 'failed'
-  async function dial(profile: Profile, password: string, keyFile: string, hide = false): Promise<Outcome> {
+  async function dial(profile: Profile, password: string, keyFile: string, hide = false, persist?: boolean): Promise<Outcome> {
     const current = panel.value
     if (!current || busy.value) return 'failed'
     // 批量连接期间保留管理器和登录队列，逐台核对指纹。
@@ -118,6 +118,8 @@ export function useSSH(host: ReturnType<typeof createHost>, terms: Map<string, T
         await port.CloseSSH(result.id)
         throw new Error('原标签已失效')
       }
+      // 在解除弹窗锁之前完成保存，立即复制或重连也能读到最新的成功记录。
+      if (persist !== undefined) await saveLogin(profile, result.id, { method: keyFile ? 'key' : 'password', password, keyFile }, persist)
       if (current.multiple) current.anchor = result.id
       else panel.value = undefined
       await nextTick()
@@ -133,33 +135,59 @@ export function useSSH(host: ReturnType<typeof createHost>, terms: Map<string, T
       if (target) target.pending = false
       if (hide && placeholder && outcome === 'failed') terms.get(anchor)?.writeln('\r\n[' + error.value.replace(/^Error: /, '') + ']')
       // 其余情况恢复登录框要求输入，随后输入的凭据连接到同一标签。
-      if (hide && !(placeholder && outcome === 'failed' && !current.initial)) panel.value = { ...current, anchor, initial: profile, prompt: { method: 'password' } }
+      if (hide && !(placeholder && outcome === 'failed' && !current.initial)) {
+        panel.value = { ...current, anchor, initial: profile, prompt: keyFile
+          ? { method: 'key', keyFile: keyFile.startsWith('managed:') ? '' : keyFile }
+          : { method: 'password' } }
+      }
       return outcome
     } finally { busy.value = false; connecting.value = '' }
   }
-  async function connect(profile: Profile, password: string, keyFile: string) {
-    return dial(profile, password, keyFile)
+  // 未传 persist 表示复用已保存的凭据，只核对指纹。
+  async function connect(profile: Profile, password: string, keyFile: string, persist?: boolean) {
+    return dial(profile, password, keyFile, false, persist)
   }
 
   // autoConnect 双击会话时用记住的凭据直连，不再弹登录框。
-  // 凭据被服务器拒绝时清除并提示重新输入，与 Xshell 一致；其他失败保留凭据。
+  // 密码被拒绝时清除错误值；私钥暂不可用时保留引用，允许原文件恢复后重试。
   async function autoConnect(profile: Profile, value: unknown) {
     const secret = normalizeSecret(value)
     if (!secret) { error.value = '凭据格式无效'; return 'failed' as const }
     const outcome = await dial(profile, secret.password, secret.keyFile, true)
     if (outcome === 'rejected') {
       // 托管密钥与旧的密码记录独立，拒绝时都保留供用户检查。
-      if (!profile.keyId) await forget(profile)
+      if (!profile.keyId && secret.method === 'password') await forget(profile)
       error.value = secret.method === 'key' ? rejectedKeyMessage : rejectedMessage
     }
     return outcome
   }
+  // 只为同名且端点一致的已保存会话记住凭据，防止临时编辑主机时覆盖原记录。
+  async function saveLogin(profile: Profile, id: string, secret: Secret, persist: boolean) {
+    const list = prefs.saved.profiles
+    if (prefs.readOnly || profilesError(list) || !Array.isArray(list)) return
+    const index = (list as Profile[]).findIndex(p => credentialKey(p) === credentialKey(profile) && endpoint(p) === endpoint(profile))
+    if (index < 0) return
+    if (!persist) return
+    if (!await remember(profile, secret)) return
+    // 原托管密钥被拒后，改用密码或文件成功时解除旧引用，避免下一次仍优先尝试旧密钥。
+    if (!list[index].keyId) return
+    try {
+      const profiles = list.slice()
+      profiles[index] = { ...profiles[index], modifiedAt: Date.now() }
+      delete profiles[index].keyId
+      await prefs.update(host.preferences, { profiles })
+      const active = ws.session(id)
+      if (active) delete active.profile.keyId
+    } catch (err) { notice(new Error('已连接，但会话密钥关联未更新：' + String(err))) }
+  }
+  // 记住本次实际使用的认证方式，不在设置中保存密码或私钥内容。
   async function remember(profile: Profile, secret: Secret) {
     try {
       const invalid = secretError(secret)
       if (invalid) throw new Error(invalid)
       await host.secrets.SaveSecret(credentialKey(profile), secret)
-    } catch (e) { notice(new Error('密码未能记住：' + String(e))) }
+      return true
+    } catch (e) { notice(new Error('登录凭据未能保存：' + String(e))); return false }
   }
   async function forget(profile: Pick<Profile, 'group' | 'name'>) {
     try { await host.secrets.DeleteSecret(credentialKey(profile)) }

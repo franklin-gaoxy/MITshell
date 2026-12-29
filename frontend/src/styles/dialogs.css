@@ -23,6 +23,7 @@ dialog footer button, .row button {
   background: var(--skin-button, #e1e1e1);
 }
 dialog .primary { border: 2px solid var(--accent) }
+.remember-paste { display: flex; align-items: center; gap: var(--gap); margin-right: auto }
 .message { padding: 16px; line-height: 1.7; white-space: pre-wrap; overflow: auto; overflow-wrap: anywhere }
 .message pre { white-space: pre-wrap; user-select: text; background: var(--paper); border: 1px solid var(--line); padding: var(--inset) }
 dialog.settings { width: min(796px, 96vw); height: min(566px, 94dvh) }

@@ -58,6 +58,8 @@ internal/secrets/keys.go 在宿主生成或导入密钥，DPAPI 加密后保存�
 
 会话窗口由 useCatalogSelection 按原行键和可见排序维护选区，core/catalog.ts 从 profiles 与 sessionFolders 计算目录。useCatalogActions 通过 useSSH.save 提交整批设置。会话改名、移动或删除时，Bridge.SaveCatalogPreferences 将来源和目标标识传给 internal/secrets.Store.UpdateCatalog，在原凭据文件锁内迁移或删除密文，拒绝覆盖既有目标，配置写入失败时回滚。两个文件间仍有异常断电窗口。复制粘贴只传公开字段。
 
+core/actions.ts 通过 tabActions 定义标签编号动作，useShell.run 按当前窗格显示顺序解析到会话 ID 后调用 activate。useSSH.dial 在连接成功后、解除弹窗锁前调用 saveLogin，核对保存的会话和端点，再按用户选择保存本次认证方式。回归见 frontend/tests/toolbar.test.ts 与 preferences.test.ts。
+
 批量登录由 SSHManager 按选区快照串行驱动 useSSH，保留管理器，连接成功后用最新标签 ID 定位下一标签。跳过或切换目标时清除本次凭据与指纹，不复用当前连接。
 
 frontend/src/core/batchSessions.ts 生成预览和新增配置，SSHManager 经 useSSH.save 与 PreferencesPort 复用全局校验。桌面适配器将新增数量、全局配置和密码分开传给 Bridge.SaveBatchPreferences。宿主只为末尾新增条目建立凭据，不调用 SSH 传输接口。

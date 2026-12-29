@@ -18,7 +18,7 @@ Windows 版 Xshell 8 是长期视觉与交互基准。保留 MITshell 名称、L
 | 外框 | 默认纯白 #fff，输入底 #fff，文字 #0b0c10，次要文字 #515761，细线 #cdd2d7，边框 #9198a1 |
 | 状态 | 焦点 #0078d4，悬停 #e0effc，按下 #b6daf8，选中 #cbe6fc，禁用 #878e97。关闭按钮悬停红底，键盘焦点可见 |
 | 顶部 | 菜单 24、工具栏 34、地址栏 27、标签栏 28。默认合计 113，不含系统标题栏。矮窗压缩至 24、29、26、26 |
-| 标签 | 标准宽 146.5，白底、连接状态圆点（绿为已连接、红为已断开）、编号、名称、关闭按钮。当前格蓝底 #45a8ef，其他格选中项灰底 #a0a7ad。下沿 2，拖动分隔条 4。按住标签拖到窗格边缘可拆分到相邻新窗格 |
+| 标签 | 标准宽 146.5，白底、连接状态圆点（绿为已连接、红为已断开）、编号、名称、关闭按钮。编号对应当前窗格的 Alt+1～9 和 Alt+0，可在快捷键设置中修改。当前格蓝底 #45a8ef，其他格选中项灰底 #a0a7ad。下沿 2，拖动分隔条 4。按住标签拖到窗格边缘可拆分到相邻新窗格 |
 | 底部 | 快速命令 30，撰写默认 110、矮窗 72、最小 60，标题 24，状态栏 21。默认显示快速命令、折叠撰写 |
 | 图标和按钮 | 16×16 原创 SVG 细线图标，工具按钮 24×24，常规间距 4、8，边框 1。工具组之间用分隔线。标题提示从动作表和实际键位生成。对话框按钮高 27，主操作蓝边 |
 | 菜单 | 文件、编辑、查看、工具、选项卡、窗口、帮助、风格。下拉与右键共用直角菜单，22.5 高菜单行，左侧图标或勾选列、右侧快捷键、分隔线。禁用项保留位置，弹出时向视口内收边 |
@@ -66,7 +66,7 @@ Windows 版 Xshell 8 是长期视觉与交互基准。保留 MITshell 名称、L
 | 菜单与动作 | core/actions.ts 的 actionTable，core/keys.ts 的 resolveKey 和 menuMnemonic，composables/useMenus.ts 的 showMenu、handleKey、select。composables/useShell.ts 的 run 负责统一动作，deliver 经 core/delivery.ts 对接 createDispatcher |
 | 分屏与终端 | core/workspace.ts 的 groups、focus、open、split、close 按 ID 管理。components/terminal/SplitPane.vue 保留会话外层节点，TerminalTabs.vue 控制组内切换，TerminalView.vue 的 refit 只适配可见尺寸 |
 | 终端输入法 | components/terminal/TerminalView.vue 在 term.open 后调用同目录 terminalIme.ts 的 bindTerminalIme。观察该实例的 Shift 与直接上屏事件，未被 xterm 处理的字母经 term.input → onData → 统一发送入口。回归用例见 frontend/tests/terminalIme.test.ts |
-| 会话与命令 | components/session/SSHManager.vue 协调 SessionCatalog.vue、SessionProperties.vue 与登录框（密码或 Public Key，可勾选记住密码或私钥路径），composables/useSSH.ts 负责连接生命周期与凭据的记住、迁移，core/secrets.ts 定义凭据规则，后端 internal/secrets 与 internal/protect 以 DPAPI 加密保存。components/common/CommandMenu.vue 展示属性和会话分组，useSSH.properties 单独进入编辑模式。TerminalTabs.vue 双击活动标题复用 dup-tab。components/command 下 QuickCommandBar 发出 quick，ComposePane 的 stateFor 分离草稿和撤销栈，snapshot 固定选区 |
+| 会话与命令 | components/session/SSHManager.vue 协调 SessionCatalog.vue、SessionProperties.vue 与登录框（密码或 Public Key，默认勾选记住密码或私钥路径），composables/useSSH.ts 负责连接生命周期与凭据的记住、迁移，core/secrets.ts 定义凭据规则，后端 internal/secrets 与 internal/protect 以 DPAPI 加密保存。components/common/CommandMenu.vue 展示属性和会话分组，useSSH.properties 单独进入编辑模式。TerminalTabs.vue 双击活动标题复用 dup-tab。components/command 下 QuickCommandBar 发出 quick，ComposePane 的 stateFor 分离草稿和撤销栈，snapshot 固定选区 |
 | P3 命令管理 | components/command 下 CommandManager、TargetDialog、HistoryDialog，composables/useCommands.ts 协调，core/commands.ts 校验配置、解析键位并管理历史，styles/commands.css 控制密度，frontend/tests/commands.test.ts 覆盖失败路径 |
 | 公共控件 | components/common 下 Icon、CommandMenu、DialogFrame 复用。components/settings/SettingsDialog.vue 的 recordKey、setKey 管录制，设置仍经 usePreferences 保存 |
 | 样式与验证 | styles 下 variables 定义参数，controls 管公共控件，layout 管分区，dialogs 管弹窗。frontend/tests/interaction.test.ts 覆盖按键、分屏与草稿。只需一次代表性对照，真机手感交用户验收 |

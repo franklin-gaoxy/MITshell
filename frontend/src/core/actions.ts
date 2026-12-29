@@ -1,7 +1,7 @@
 // 统一动作表：动作 ID、作用域、键位、可用条件的唯一事实来源。
 // 工具栏按钮与键盘解析都从这里取定义，禁止各写一套。
 export type Focus = 'terminal' | 'composer' | 'field' | 'dialog'
-export type Action = 'copy' | 'paste' | 'submit' | 'fullscreen' | 'split' | 'settings'
+export type Action = `tab-${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10}` | 'copy' | 'paste' | 'submit' | 'fullscreen' | 'split' | 'settings'
   | 'new-tab' | 'dup-tab' | 'close-tab' | 'split-down' | 'merge' | 'new-window'
   | 'split-right' | 'quick-bar' | 'compose-pane' | 'about' | 'quit'
   | 'logs' | 'find' | 'display' | 'ssh' | 'disconnect' | 'reconnect' | 'session-properties' | 'default-properties' | 'toolbar' | 'address' | 'status' | 'mouse' | 'keys'
@@ -22,10 +22,17 @@ export interface Binding {
 
 export interface ActionDef {
   id: Action
+  tabIndex?: number // 当前窗格内的显示顺序，从 0 开始
   label: string
   hint: string // 界面显示的按键提示
   bindings: readonly Binding[]
 }
+
+// 数字键和普通动作走同一配置、冲突检测与键盘分发入口。
+export const tabActions: ActionDef[] = ([1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const).map(n => ({
+  id: `tab-${n}`, tabIndex: n - 1, label: `切换到第 ${n} 个标签页`, hint: 'Alt+' + n % 10,
+  bindings: [{ key: String(n % 10), alt: true, ctrl: false, shift: false }],
+}))
 
 export const actionTable: readonly ActionDef[] = [
   { id: 'copy', label: '复制', hint: 'Ctrl+C',
@@ -42,6 +49,7 @@ export const actionTable: readonly ActionDef[] = [
     bindings: [{ key: 'f11', ctrl: false, shift: false }, { key: 'escape', ctrl: false, shift: false, when: 'fullscreen-only' }] },
   { id: 'settings', label: '设置', hint: 'Ctrl+,',
     bindings: [{ key: ',', ctrl: true, shift: false, scopes: ['terminal', 'composer'] }] },
+  ...tabActions,
   // 以下动作只从工具栏、菜单和标签栏触发，暂无默认键位，也不接受自定义键位。
   { id: 'new-tab', label: '新建 SSH 会话…', hint: '', bindings: [] },
   { id: 'dup-tab', label: '复制 SSH 连接…', hint: '', bindings: [] },

@@ -74,11 +74,12 @@ it('服务器拒绝密码时清除凭据并提示重新输入，网络失败保�
   expect(network.ssh.error).toContain('无法连接')
 })
 
-it('私钥无法读取时清除凭据并提示重新选择；首次连接返回指纹等待核对', async () => {
+it('私钥无法读取时保留路径并提示重新选择；首次连接返回指纹等待核对', async () => {
   const { ssh } = setup('无法加载私钥：权限不足')
   ssh.open('', p)
   expect(await ssh.autoConnect(p, { method: 'key', password: '', keyFile: 'k' })).toBe('rejected')
   expect(ssh.error).toBe(rejectedKeyMessage)
+  expect(host.secrets.DeleteSecret).not.toHaveBeenCalled()
   const first = setup('', 'ssh-ed25519 SHA256:abc')
   first.ssh.open('', p)
   expect(await first.ssh.autoConnect(p, secret)).toBe('trust')
