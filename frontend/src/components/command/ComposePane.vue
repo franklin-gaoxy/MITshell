@@ -2,14 +2,15 @@
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { EditorView, keymap } from '@codemirror/view'
 import { EditorState } from '@codemirror/state'
-import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
+import { defaultKeymap, history, historyKeymap, insertNewlineAndIndent } from '@codemirror/commands'
 import { useWorkspace, type Id } from '../../core/workspace'
 import { usePreferences } from '../../core/settings'
+import { scopes, isScope, type Scope } from '../../core/prompts'
 import type { Action } from '../../core/actions'
 import Icon from '../common/Icon.vue'
 
 defineProps<{ hint: string; privateMode: boolean }>()
-const emit = defineEmits<{ run: [action: Action]; height: [value: number]; privacy: [] }>()
+const emit = defineEmits<{ run: [action: Action]; height: [value: number]; scope: [scope: Scope]; privacy: [] }>()
 const ws = useWorkspace()
 const prefs = usePreferences()
 let editor: EditorView | undefined
@@ -18,7 +19,13 @@ const height = ref<number>()
 const selected = ref(false)
 const states = new Map<Id, EditorState>()
 const shared = '@window'
-// 共享文档与每个会话的文档分开，目标始终使用 ws.active。
+function chooseScope(e: Event) {
+  const input = e.target as HTMLSelectElement
+  if (isScope(input.value)) emit('scope', input.value)
+  input.value = prefs.composeScope
+  editor?.focus()
+}
+// 切换范围不会改变当前草稿的所有者。
 const owner = computed(() => prefs.sharedDraft ? shared : ws.active)
 // 拖动时只预览，松开后才持久化。
 const paneHeight = computed(() => height.value ?? prefs.composeHeight)
@@ -27,7 +34,7 @@ function stateFor(id: Id) {
   return states.get(id) ?? EditorState.create({
     doc: id === shared ? ws.sharedText : ws.drafts[id],
     extensions: [
-      history(), keymap.of([...defaultKeymap, ...historyKeymap]), EditorView.lineWrapping,
+      history(), keymap.of([{ key: 'Ctrl-Enter', run: insertNewlineAndIndent }, ...defaultKeymap, ...historyKeymap]), EditorView.lineWrapping,
       EditorView.contentAttributes.of({ 'aria-label': '撰写命令' }),
       // 不将延迟的编辑写回新会话。
       EditorView.updateListener.of(update => {
@@ -113,20 +120,28 @@ function finish() {
       @pointerup="finish" @pointercancel="height = undefined" />
     <div class="compose-title" @mousedown.prevent>
       <span>撰写{{ prefs.sharedDraft ? '（共享）' : '' }}</span>
-      <button :disabled="!selected || !ws.session(ws.active)?.connected" @click="emit('run', 'send-selection')">发送选区</button>
+      <button :disabled="!selected || !ws.canCompose" @click="emit('run', 'send-selection')">发送选区</button>
       <button :disabled="!ws.draftText" @click="emit('run', 'send-to')">发送到…</button>
       <button @click="emit('run', 'history')">历史</button>
       <button :aria-pressed="privateMode" title="本窗口暂停记录命令历史" @click="emit('privacy')">
         {{ privateMode ? '已暂停记录' : '不记历史' }}
       </button>
       <span class="spacer"></span>
-      <span class="target" :title="ws.address(ws.active)">发送至　{{ ws.name(ws.active) }}　({{ ws.address(ws.active) }})</span>
+      <span v-if="prefs.composeScope !== 'current'" class="target broadcast">发送至　{{ scopes[prefs.composeScope] }}</span>
+      <span v-else class="target" :title="ws.address(ws.active)">发送至　{{ ws.name(ws.active) }}　({{ ws.address(ws.active) }})</span>
       <button title="隐藏撰写窗格" @click="emit('run', 'compose-pane')"><Icon name="close" /></button>
     </div>
     <div class="compose-body">
-      <div class="compose-tools">
-        <button :title="'发送全文　' + hint" aria-label="发送全文" :disabled="!ws.draftText || !ws.session(ws.active)?.connected"
-          @mousedown.prevent @click="emit('run', 'submit')"><Icon name="submit" /></button>
+      <div class="compose-tools" :class="{ broadcast: prefs.composeScope !== 'current' }">
+        <button :title="'发送全文　' + hint + '　Ctrl+Enter 换行'" aria-label="发送全文" :disabled="!ws.draftText || !ws.canCompose"
+          @mousedown.prevent @click="emit('run', 'submit')"><Icon name="send-command" /></button>
+        <label class="scope-picker" :title="'发送范围 · ' + scopes[prefs.composeScope]">
+          <Icon :name="prefs.composeScope === 'current' ? 'submit' : prefs.composeScope === 'window' ? 'batch' : 'windows'" />
+          <select aria-label="撰写发送范围" :value="prefs.composeScope" :disabled="prefs.saving || prefs.readOnly"
+            @change="chooseScope">
+            <option v-for="(label, id) in scopes" :key="id" :value="id">{{ label }}</option>
+          </select>
+        </label>
       </div>
       <div class="editor" ref="mount"></div>
     </div>

@@ -214,8 +214,21 @@ main:has(.compose:focus-within, dialog[open]) .pane, body:has(.dropdown) .pane {
 .compose-title button { height: 100%; width: var(--button) }
 .compose-title .icon { width: 12px }
 .compose-body { min-height: 0; flex: 1 }
-.compose-tools { width: var(--tabs-h); text-align: center; padding-top: var(--gap) }
-.compose-tools button { width: var(--button); height: var(--button) }
+.compose-tools { width: var(--tabs-h); display: flex; flex-direction: column; align-items: center }
+.compose-tools button, .scope-picker {
+  width: var(--button); height: var(--button); min-height: 0; display: grid; place-items: center;
+}
+.scope-picker { position: relative }
+.scope-picker .icon, .compose-tools button .icon { max-height: 100% }
+.scope-picker select { position: absolute; inset: 0; width: 100%; min-width: 0; height: 100%; opacity: 0; cursor: pointer }
+.scope-picker::after { content: ''; border: 3px solid transparent; border-top-color: currentColor; position: absolute; right: 0; bottom: 0; pointer-events: none }
+.scope-picker:hover, .scope-picker:focus-within, .broadcast .scope-picker { background: var(--skin-hover); outline: 1px solid var(--tab-active) }
+.compose-title .broadcast { font-weight: 700 }
+.compose-tools { container-type: size }
+@container (height < 42px) {
+  .compose-tools .icon { height: 13px }
+  .compose-tools button { padding: 0 }
+}
 .editor { min-height: 0; min-width: 0; flex: 1; background: var(--paper); user-select: text }
 .editor .cm-editor { height: 100%; font: 13px var(--mono) }
 .editor .cm-editor.cm-focused { outline: none }

@@ -43,7 +43,7 @@ func readPolicy(path string) (map[string]profile, bool) {
 			return nil, false
 		}
 		switch g.AuthMode {
-		case "none":
+		case "none", "saved":
 			if g.PasswordEnv != "" || g.KeyFile != "" || g.PassphraseEnv != "" {
 				return nil, false
 			}
@@ -71,7 +71,7 @@ func readPolicy(path string) (map[string]profile, bool) {
 func authMethods(p profile) ([]ssh.AuthMethod, error) {
 	missing := errors.New("credentials unavailable")
 	switch p.AuthMode {
-	case "none":
+	case "none", "saved":
 		return nil, nil
 	case "password":
 		pwd := os.Getenv(p.PasswordEnv)

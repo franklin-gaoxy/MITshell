@@ -46,6 +46,7 @@ type Result struct {
 var ErrAuthenticate = errors.New("SSH 认证未完成，请检查用户名、密码、密钥和服务器认证方式")
 
 type remote struct {
+	writing   sync.Mutex
 	unpublish func()
 	record    recorder
 	reading   sync.Mutex
@@ -118,12 +119,32 @@ func (m *Manager) verify(addr, fingerprint, trust string) error {
 	}
 	return nil
 }
+
+// CheckPinned 只读核对桌面端已信任的密钥，自动化不能接受新指纹。
+func (m *Manager) CheckPinned(addr string, _ net.Addr, key ssh.PublicKey) error {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return errors.New("HOST_KEY_REQUIRED")
+	}
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	if ip := net.ParseIP(host); ip != nil {
+		host = ip.String()
+	}
+	err = m.verify(net.JoinHostPort(host, port), key.Type()+" "+ssh.FingerprintSHA256(key), "")
+	if err == changed {
+		return errors.New("HOST_KEY_CHANGED")
+	}
+	if err != nil {
+		return errors.New("HOST_KEY_REQUIRED")
+	}
+	return nil
+}
 func validSize(cols, rows int) bool {
 	return cols > 0 && cols <= 16384 && rows > 0 && rows <= 16384
 }
 
-// keyAuth 使用托管密钥标识或旧版用户指定的本地文件路径。
-func (m *Manager) keyAuth(path string) (ssh.AuthMethod, error) {
+// KeyAuth 使用托管密钥标识或旧版用户指定的本地文件路径。
+func (m *Manager) KeyAuth(path string) (ssh.AuthMethod, error) {
 	id, managed := strings.CutPrefix(path, "managed:")
 	if !managed {
 		return loadKeyAuth(path)
@@ -211,7 +232,7 @@ func (m *Manager) Connect(ctx context.Context, req Request) (Result, error) {
 	if req.Password != "" {
 		config.Auth = []ssh.AuthMethod{ssh.Password(req.Password)}
 	} else if req.KeyFile != "" {
-		auth, err := m.keyAuth(req.KeyFile)
+		auth, err := m.KeyAuth(req.KeyFile)
 		if err != nil {
 			return Result{}, fmt.Errorf("无法加载私钥：%s", err)
 		}
@@ -263,7 +284,7 @@ func (m *Manager) Connect(ctx context.Context, req Request) (Result, error) {
 		reader.Close()
 		return Result{}, disconnected
 	}
-	r.unpublish = prefs.Publish(filepath.Dir(m.dir), prefs.Live{Name: req.Name, Group: req.Group, Host: req.Host, User: req.User, Port: req.Port, Encoding: req.Encoding})
+	r.unpublish = prefs.Publish(filepath.Dir(m.dir), prefs.Live{PID: os.Getpid(), SessionID: id, Name: req.Name, Group: req.Group, Host: req.Host, User: req.User, Port: req.Port, Encoding: req.Encoding})
 	m.active[id] = r
 	m.mu.Unlock()
 	owned = true

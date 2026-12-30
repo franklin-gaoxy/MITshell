@@ -17,6 +17,7 @@ const emit = defineEmits<{
   change: [id: Id]
   send: [id: Id, intent: Omit<Intent, 'targets'>]
   context: [event: MouseEvent, id: Id]
+  ime: [id: Id, active: boolean]
   error: [err: unknown]
 }>()
 const ws = useWorkspace()
@@ -104,6 +105,7 @@ onBeforeUnmount(() => {
 <template>
   <article class="terminal-pane" :class="{ history: prefs.preview.scrollback > 0 }"
     :data-session="id" :aria-label="ws.name(id)" @pointerdown="ws.focus(id)" @focusin="ws.focus(id)"
+    @compositionstart.capture="emit('ime', id, true)" @compositionend.capture="emit('ime', id, false)"
     @paste.capture="paste" :style="{ '--terminal-bg': colors.background, '--terminal-fg': colors.foreground, '--blink-period': display.blinkMs * 2 + 'ms' }"
     @contextmenu.prevent="emit('context', $event, id)">
     <FindBar v-if="ws.finding === id" :term="term" @close="ws.finding = ''" />

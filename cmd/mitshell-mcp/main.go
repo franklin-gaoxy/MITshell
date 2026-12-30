@@ -11,6 +11,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"mitshell/internal/automation"
 	"mitshell/internal/prefs"
+	"mitshell/internal/protect"
+	"mitshell/internal/secrets"
 )
 
 func main() {
@@ -23,6 +25,7 @@ func main() {
 	desktop := flag.Bool("desktop", false, "Use the desktop session catalog")
 	write := flag.Bool("write", false, "Allow catalog changes")
 	ask := flag.Bool("confirm", false, "Ask the desktop user before each change")
+	control := flag.Bool("control", false, "Enable requests to explicitly shared desktop terminals")
 	policy := flag.String("policy", "", "Local remote-access grants (optional)")
 	flag.Parse()
 	var service *automation.Service
@@ -39,13 +42,14 @@ func main() {
 			log.Fatal(err)
 		}
 		defer location.Close()
-		d := automation.Desktop{Settings: filepath.Join(location.Root, "settings.json"), Policy: *policy, Write: *write}
+		store := secrets.NewStore(filepath.Join(location.Root, "credentials.json"), protect.NewDPAPI("MITshell credentials"))
+		d := automation.Desktop{Control: *control, Secrets: store, Settings: filepath.Join(location.Root, "settings.json"), Policy: *policy, Write: *write}
 		if *ask {
 			d.Confirm = confirm
 		}
 		service = automation.NewDesktop(d, *hosts)
 	} else {
-		if *profile == "" || *write || *ask || *policy != "" {
+		if *profile == "" || *write || *ask || *control || *policy != "" {
 			log.Fatal("Specify -desktop or -profile FILE")
 		}
 		service, err = automation.New(*profile, *hosts)

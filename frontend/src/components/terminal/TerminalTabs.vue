@@ -85,7 +85,7 @@ function endDrag() {
         @contextmenu.prevent="emit('context', $event, s.id)">
         <button class="tab-title" :title="s.name + '  ' + ws.address(s.id) + (ws.active === s.id ? '　双击复制会话' : '')" :aria-current="current === s.id"
           @pointerdown="pressTab($event, s.id)" @click="emit('activate', s.id)" @dblclick.left.stop="duplicate(s)">
-          <i class="connection-dot" :title="ws.connection(s.id)" :class="{ connected: s.connected }"></i><u>{{ i + 1 }}</u><span>{{ s.log ? '● ' : '' }}{{ s.name }}</span>
+          <i class="connection-dot" :title="ws.connection(s.id)" :class="{ connected: s.connected }"></i><u>{{ i + 1 }}</u><span><b v-if="s.ai" class="ai-marker">{{ s.ai === 'running' ? 'AI ▶' : s.ai === 'paused' ? 'AI Ⅱ' : 'AI' }} </b>{{ s.log ? '● ' : '' }}{{ s.name }}</span>
         </button>
         <button class="tab-close" title="关闭标签" @click="emit('run', 'close-tab', s.id)">
           <Icon name="close" />

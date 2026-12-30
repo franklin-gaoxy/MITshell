@@ -11,6 +11,8 @@ import (
 
 // 仅发布活动连接的元数据。首字节由发布进程持锁，崩溃后遗留的文件不会被当作在线连接。
 type Live struct {
+	PID                               int
+	SessionID                         string
 	Name, Group, Host, User, Encoding string
 	Port                              int
 }

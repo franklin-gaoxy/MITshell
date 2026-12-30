@@ -1,6 +1,6 @@
 import { chordConflicts, formatChord, parseChord, matchesChord, type Chord, type KeyContext, type KeyBindings } from './keys'
 
-export const modes = { fill: '填入撰写窗格', text: '只发送文本', run: '发送并回车' }
+export const modes = { run: '直接发送到当前窗口并回车', fill: '填入撰写框', text: '只发送文本，不回车' }
 export interface Command {
   label: string
   text: string
@@ -12,7 +12,7 @@ export interface Group { name: string; items: Command[] }
 export interface HistoryEntry { text: string; execute: boolean; time: number }
 
 export function newCommand(): Command {
-  return { label: '', text: '', mode: 'fill', color: '#11151b', shortcut: '' }
+  return { label: '', text: '', mode: 'run', color: '#11151b', shortcut: '' }
 }
 export function emptyGroups(): Group[] {
   return [{ name: '常用', items: [] }]

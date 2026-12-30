@@ -40,6 +40,8 @@ func decodeOutput(raw io.ReadCloser, codec encoding.Encoding) io.ReadCloser {
 // Encode the entire request before writing so a rejected command cannot leave
 // an executable prefix in the remote line editor.
 func (r *remote) write(text string) error {
+	r.writing.Lock()
+	defer r.writing.Unlock()
 	data, err := r.codec.NewEncoder().String(text)
 	if err != nil {
 		return errors.New("当前编码无法表示部分字符，未发送。请检查会话编码")

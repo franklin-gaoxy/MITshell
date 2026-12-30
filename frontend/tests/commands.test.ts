@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { nextTick, shallowRef } from 'vue'
-import { memoryPreferences, examples } from './fixtures'
+import { memoryPreferences, examples, splitWorkspace } from './fixtures'
 import { groupError, move, newCommand, remember, resolveCommand, type HistoryEntry } from '../src/core/commands'
 import { settingsError, usePreferences } from '../src/core/settings'
 import { createDelivery } from '../src/core/delivery'
@@ -157,5 +157,67 @@ describe('一次性群发', () => {
     expect(ui.entries).toHaveLength(1)
     ui.reuse(ui.entries[0], 'current')
     expect(send).toHaveBeenLastCalledWith({ text: 'part', source: 'history', targets: [ws.active], execute: false })
+  })
+})
+
+describe('撰写范围与快速命令', () => {
+  it('仅记忆范围，不保存目标。跨窗口发现期间固定原文和本地会话，快速命令不跟随群发', async () => {
+    const ws = splitWorkspace()
+    const prefs = usePreferences()
+    const port = memoryPreferences()
+    const snapshot = vi.fn().mockReturnValue({ text: 'test', selection: 'part' })
+    const insert = vi.fn()
+    const editor = shallowRef({ snapshot, insert } as unknown as NonNullable<Parameters<typeof useCommands>[1]['value']>)
+    const send = vi.fn().mockResolvedValue(true)
+    const peers = vi.fn().mockResolvedValue(['peer:1:ssh-x'])
+    const ui = useCommands(port, editor, send, vi.fn(), vi.fn(), peers)
+    const current = ws.active
+    expect(prefs.composeScope).toBe('current')
+    ui.compose('submit')
+    expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ targets: [current] }))
+    await ui.setScope('window')
+    ui.compose('send-selection')
+    expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ text: 'part', targets: ['ssh-a', 'ssh-b'] }))
+    expect(peers).not.toHaveBeenCalled()
+    await port.save({ composeScope: 'window', fontSize: 18 })
+    await ui.setScope('all')
+    ws.session('ssh-b')!.connected = false
+    ui.compose('submit')
+    ws.session('ssh-b')!.connected = true
+    snapshot.mockReturnValue({ text: 'new' })
+    await nextTick()
+    expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ text: 'test', targets: ['ssh-a', 'peer:1:ssh-x'] }))
+    expect((await port.load()).global).toEqual({ composeScope: 'all', fontSize: 18 })
+    const cmd = { ...newCommand(), text: 'single' }
+    ui.quick(cmd)
+    expect(send).toHaveBeenLastCalledWith({ source: 'quick', text: 'single', execute: true, targets: [current] })
+    ui.quick({ ...cmd, mode: 'fill' })
+    await nextTick()
+    expect(insert).toHaveBeenCalledWith('single')
+    expect(send).toHaveBeenCalledTimes(4)
+    peers.mockRejectedValueOnce(new Error('unavailable'))
+    ui.compose('submit')
+    await nextTick()
+    expect(send).toHaveBeenCalledTimes(4)
+  })
+  it('无效范围回退到当前，重载和重置保留正确的开关', async () => {
+    const port = memoryPreferences()
+    const prefs = usePreferences()
+    const bad = { composeScope: 'invalid', confirmBroadcast: 'false' }
+    expect(settingsError(bad)).toBeTruthy()
+    expect(settingsError({ confirmDeleteRemote: 0 })).toBeTruthy()
+    await port.save(bad)
+    await prefs.load(port)
+    expect(prefs.composeScope).toBe('current')
+    expect(prefs.prompt('confirmBroadcast')).toBe(true)
+    await prefs.update(port, { composeScope: 'all', confirmBroadcast: false })
+    await prefs.load(port)
+    expect(prefs.composeScope).toBe('all')
+    expect(prefs.prompt('confirmBroadcast')).toBe(false)
+    prefs.open()
+    prefs.reset()
+    await prefs.save(port)
+    expect(prefs.composeScope).toBe('current')
+    expect(prefs.prompt('confirmBroadcast')).toBe(true)
   })
 })

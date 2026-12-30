@@ -12,6 +12,7 @@ const host = vi.hoisted(() => ({
   keys: { ListKeys: vi.fn(), CreateKey: vi.fn(), PickPrivateKey: vi.fn(), ImportKey: vi.fn() },
   directory: { DataDirectory: vi.fn(), PickDataDirectory: vi.fn(), SavePreferencesAt: vi.fn() },
   saveCatalog: vi.fn(), saveBatch: vi.fn(), titleTheme: vi.fn(), onLogFailure: () => vi.fn(),
+  onAI: vi.fn(), replyAI: vi.fn(),
   transport: { send: vi.fn() },
   files: { BatchRemote: vi.fn(), ListRemote: vi.fn(), TransferFile: vi.fn(), TransferFolder: vi.fn(), ChangeRemote: vi.fn(), CancelTransfer: vi.fn() },
   onFileProgress: vi.fn(),
@@ -223,7 +224,7 @@ it('SFTP 选择移动目标后同名冲突可以取消', async () => {
 })
 
 // 在真实窗口组件里验证选区、输入框和右键操作，不接触用户文件。
-it('SFTP 混选文件夹及文件，支持范围、全选、批量下载和移动，删除必须再次确认', async () => {
+it('SFTP 混选文件夹及文件，支持范围、全选、批量下载和移动，删除默认确认且可记住选择', async () => {
   useWorkspace().attach('ssh-batch', first, '', false)
   const folder = { name: '资料', directory: true, regular: false, size: 0, modified: 0 }
   const file = { ...folder, name: 'a.txt', directory: false, regular: true }
@@ -266,15 +267,23 @@ it('SFTP 混选文件夹及文件，支持范围、全选、批量下载和移�
   expect(root.querySelectorAll('.file-list [aria-pressed=true]')).toHaveLength(4)
   await choose('批量删除…')
   expect(root.querySelectorAll('.delete-files li')).toHaveLength(4)
+  button('.delete-files .remember-paste input').click()
   clickText('.delete-files footer', '取消')
   await nextTick()
+  expect(saved.confirmDeleteRemote).toBeUndefined()
   await choose('批量删除…')
+  button('.delete-files .remember-paste input').click()
   expect(host.files.BatchRemote).toHaveBeenCalledTimes(2)
   clickText('.delete-files footer', '确认删除')
   await settle()
   expect(host.files.BatchRemote).toHaveBeenCalledTimes(3)
   expect(host.files.BatchRemote).toHaveBeenLastCalledWith('ssh-batch', { action: 'delete', dir: '/work', confirmed: true,
     items: [items[0], { name: '目标', directory: true }, items[1], { name: 'b.txt', directory: false }] })
+  expect(saved.confirmDeleteRemote).toBe(false)
+  expect(usePreferences().prompt('confirmDeleteSession')).toBe(true)
+  await choose('删除…')
+  expect(root.querySelector('.delete-files')).toBeNull()
+  expect(host.files.BatchRemote).toHaveBeenLastCalledWith('ssh-batch', { action: 'delete', dir: '/work', confirmed: true, items: [items[0]] })
 })
 
 // 默认收起，手动选择持久化；固定策略优先，解除固定后恢复原选择。
@@ -694,14 +703,17 @@ it('Ctrl+A 排除目录和编辑框，批量修改保留其余字段，删除失
   clickText('.catalog-menu', '批量删除Delete')
   await nextTick()
   expect(root.querySelector('.ssh-confirm')?.textContent).toContain('3 个会话')
+  button('.ssh-confirm .remember-paste input').click()
   clickText('.ssh-confirm', '确认删除')
   await settle()
   expect(saved.profiles).toHaveLength(4)
+  expect(saved.confirmDeleteSession).toBeUndefined()
   expect(root.querySelector('.ssh-confirm')?.textContent).toContain('配置冲突')
   clickText('.ssh-confirm', '确认删除')
   await settle()
   expect(saved.profiles).toEqual([other])
   expect(host.saveCatalog.mock.calls[1][1]).toHaveLength(3)
+  expect(saved.confirmDeleteSession).toBe(false)
   expect(host.ssh.CloseSSH).not.toHaveBeenCalled()
 })
 
@@ -1041,7 +1053,7 @@ it('多行粘贴仅勾选并发送后记住，重载后直发原文，设置可�
 
   prefs.open()
   await nextTick()
-  clickText('.categories', '键盘和鼠标')
+  clickText('.categories', '提示框')
   await nextTick()
   const restore = [...root.querySelectorAll('label')].find(el => el.textContent?.includes('多行内容'))!.querySelector('input')!
   expect(restore.checked).toBe(false)
@@ -1079,9 +1091,105 @@ it('粘贴免确认不跳过其他来源的多行确认', async () => {
     const pending = terminalEvents.mock.lastCall![0].onSend(id, { source, text })
     await nextTick()
     expect(root.querySelector('dialog pre')?.textContent).toBe(text)
-    expect(root.querySelector('.remember-paste')).toBeNull()
+    expect(root.querySelector('.remember-paste')).not.toBeNull()
     clickText('dialog footer', '取消')
     expect(await pending).toBe(false)
   }
   expect(host.transport.send).not.toHaveBeenCalled()
+})
+
+it('撰写多行发出后记住，不抑制粘贴和群发，设置可以重新开启', async () => {
+  const { id, text, paste } = await pasteFixture()
+  const submit = () => terminalEvents.mock.lastCall![0].onSend(id, { source: 'composer', text, execute: true })
+  const first = submit()
+  await nextTick()
+  button('.remember-paste input').click()
+  clickText('dialog footer', '取消')
+  expect(await first).toBe(false)
+  expect(host.preferences.save).not.toHaveBeenCalled()
+  const next = submit()
+  await nextTick()
+  button('.remember-paste input').click()
+  clickText('dialog footer', '发送')
+  expect(await next).toBe(true)
+  expect(saved.confirmMultilineSend).toBe(false)
+  expect(await submit()).toBe(true)
+  expect(host.transport.send).toHaveBeenCalledTimes(2)
+  expect(usePreferences().prompt('confirmBroadcast')).toBe(true)
+  const pending = paste()
+  await nextTick()
+  clickText('dialog footer', '取消')
+  expect(await pending).toBe(false)
+  usePreferences().open()
+  await nextTick()
+  clickText('.categories', '提示框')
+  await nextTick()
+  expect(root.querySelectorAll('.prompt-options input:checked')).toHaveLength(9)
+  clickText('.settings-page', '开启所有提示')
+  await nextTick()
+  clickText('.settings footer', '确定')
+  await settle()
+  const again = submit()
+  await nextTick()
+  clickText('dialog footer', '取消')
+  expect(await again).toBe(false)
+})
+
+it('关闭会话删除确认后，按住 Delete 不会连续删除', async () => {
+  saved.confirmDeleteSession = false
+  const [, row] = await openList()
+  row.click()
+  await nextTick()
+  const grid = root.querySelector('.catalog-grid')!
+  const press = (repeat: boolean) => grid.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', repeat, bubbles: true }))
+  press(true)
+  await settle()
+  expect(host.saveCatalog).not.toHaveBeenCalled()
+  press(false)
+  await settle()
+  expect(root.querySelector('.ssh-confirm')).toBeNull()
+  expect(saved.profiles).toHaveLength(3)
+  expect(host.saveCatalog).toHaveBeenCalledTimes(1)
+})
+
+it('桌面 AI 默认关闭，逐标签授权，命令去重，人工接管后不再写入', async () => {
+  const { id } = await pasteFixture()
+  const prefs = usePreferences()
+  host.replyAI.mockResolvedValue(undefined)
+  const receive = host.onAI.mock.calls[0][0]
+  async function call(tool: string, extra: Record<string, unknown> = {}) {
+    await receive('fixture', JSON.stringify({ windowId: 'test', owner: 'one', tool: 'mitshell_' + tool, args: { terminalId: id, ...extra } }))
+    return host.replyAI.mock.lastCall![1]
+  }
+  expect((await call('list_windows')).enabled).toBe(false)
+  await prefs.update(host.preferences, { aiEnabled: true })
+  await nextTick()
+  expect((await call('list_windows')).tabs[0].terminalId).toBe(id)
+  const access = root.querySelector('select[aria-label="AI 共享"]') as HTMLSelectElement
+  function share(v: string) {
+    access.value = v
+    access.dispatchEvent(new Event('change', { bubbles: true }))
+  }
+  expect((await call('terminal_read')).code).toBe('NOT_SHARED')
+  share('read')
+  expect((await call('terminal_exec', { requestId: 'a', command: 'test' })).code).toBe('READ_ONLY')
+  share('write')
+  await receive('peer', JSON.stringify({ owner: '', tool: 'peer_input', args: { terminalId: id } }))
+  expect((await call('terminal_exec', { requestId: 'peer', command: 'test' })).code).toBe('HUMAN_INPUT')
+  share('write')
+  const args = { requestId: 'b', command: 'test' }
+  const reply = await call('terminal_exec', args)
+  expect(reply.status).toBe('running')
+  expect((await call('terminal_exec', args)).taskId).toBe(reply.taskId)
+  expect((await call('terminal_exec', { ...args, command: 'changed' })).code).toBe('REQUEST_CONFLICT')
+  expect(host.transport.send).toHaveBeenCalledTimes(1)
+  expect(root.querySelector('.ai-share')?.textContent).toContain('AI 正在操作')
+  await terminalEvents.mock.lastCall![0].onSend(id, { source: 'terminal', text: 'a' })
+  expect((await call('terminal_exec', { ...args, requestId: 'c' })).code).toBe('HUMAN_INPUT')
+  expect(host.transport.send).toHaveBeenCalledTimes(2)
+  clickText('.ai-share', '结束共享')
+  await nextTick()
+  expect((await call('task_status', { taskId: reply.taskId })).code).toBe('NOT_SHARED')
+  useWorkspace().session(id)!.connected = false
+  expect((await call('terminal_read')).code).toBe('SESSION_CLOSED')
 })

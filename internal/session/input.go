@@ -29,7 +29,7 @@ func validate(in Input) error {
 		return errors.New("invalid protocol or session")
 	}
 	switch in.Source {
-	case "terminal", "paste", "quick", "composer", "history", "shortcut":
+	case "ai", "terminal", "paste", "quick", "composer", "history", "shortcut":
 	default:
 		return errors.New("invalid source")
 	}

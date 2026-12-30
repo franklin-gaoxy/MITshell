@@ -7,6 +7,7 @@ import (
 	"embed"
 	"errors"
 	"log"
+	"mitshell/internal/compose"
 	"mitshell/internal/launch"
 	"mitshell/internal/prefs"
 	"mitshell/internal/protect"
@@ -26,6 +27,8 @@ import (
 var ui embed.FS
 
 type Bridge struct {
+	control   desktopControl
+	peers     *compose.Hub
 	files     transferSlot
 	location  *prefs.Location
 	ctx       context.Context
@@ -70,7 +73,15 @@ func (b *Bridge) OpenLogs() error {
 	return cmd.Process.Release()
 }
 
+// ComposePeers 仅列出其他窗口的已连接会话。当前窗口的目标由工作区快照提供。
+func (b *Bridge) ComposePeers() ([]compose.Target, error) {
+	return b.peers.Targets()
+}
+
 func (b *Bridge) Send(in session.Input) (session.Receipt, error) {
+	if compose.IsPeer(in.SessionID) {
+		return b.peers.Send(in)
+	}
 	return b.transport.Send(in)
 }
 
@@ -166,12 +177,22 @@ func main() {
 	}
 	bridge.transport.ManagedKey = bridge.secrets.Signer
 	bridge.transport.OnLogFailure = func(id string) { runtime.EventsEmit(bridge.ctx, "log-failed", id) }
+	bridge.peers = compose.Open(location.Root, peerInput{bridge})
+	defer bridge.peers.Close()
 	err = wails.Run(&options.App{
 		Title: "MITshell", Width: 1180, Height: 760, MinWidth: 760, MinHeight: 460,
 		AssetServer: &assetserver.Options{Assets: ui},
-		OnStartup:   func(ctx context.Context) { bridge.ctx = ctx },
-		OnShutdown:  func(context.Context) { bridge.transport.Shutdown() },
-		Bind:        []interface{}{bridge},
+		OnStartup: func(ctx context.Context) {
+			bridge.ctx = ctx
+			listener, err := compose.ListenControl(location.Root, bridge.controlRequest)
+			if err != nil {
+				log.Print("MITshell 本机控制服务无法启动")
+				return
+			}
+			context.AfterFunc(ctx, func() { listener.Close() })
+		},
+		OnShutdown: func(context.Context) { bridge.transport.Shutdown() },
+		Bind:       []interface{}{bridge},
 	})
 	if err != nil {
 		log.Fatal(err)

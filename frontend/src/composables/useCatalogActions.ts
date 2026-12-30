@@ -15,6 +15,13 @@ export function useCatalogActions(ssh: ReturnType<typeof useSSH>, profiles: Comp
   const folders = computed(() => groups.value.filter(validFolder))
   const directory = ref<{ parent: string; name: string; deleting?: string }>()
   const removing = ref<number[]>()
+  const skipNext = ref(false)
+  function requestRemove(indices: number[]) {
+    ssh.error = ''
+    skipNext.value = false
+    if (prefs.prompt('confirmDeleteSession')) removing.value = [...indices]
+    else void remove([...indices])
+  }
   const editing = ref<number[]>()
   const edited = computed(() => editing.value?.map(i => profiles.value[i]))
   const copied = computed(() => ssh.copiedProfiles.length > 1 ? ssh.copiedProfiles.length + ' 个会话' : ssh.copiedProfiles[0]?.name)
@@ -27,18 +34,21 @@ export function useCatalogActions(ssh: ReturnType<typeof useSSH>, profiles: Comp
       ssh.error = '仅可删除空文件夹，请先移出其中的会话和子文件夹。'
       return
     }
-    directory.value = { parent, name: '', deleting }
+    skipNext.value = false
+    const choice = { parent, name: '', deleting }
+    if (deleting && !prefs.prompt('confirmDeleteFolder')) void saveFolder(choice)
+    else directory.value = choice
   }
-  async function saveFolder() {
-    if (!directory.value || ssh.busy) return
-    const { parent, name, deleting } = directory.value
+  async function saveFolder(choice = directory.value) {
+    if (!choice || ssh.busy) return
+    const { parent, name, deleting } = choice
     const path = parent ? parent + '\\' + name : name
     if (!deleting) {
       if (!validFolder(path) || /[\\/]/.test(name)) { ssh.error = '请填写有效的文件夹名称，完整路径不超过 253 个字符。'; return }
       if (groups.value.includes(path)) { ssh.error = '该位置已有同名文件夹'; return }
     }
     const sessionFolders = deleting ? folders.value.filter(item => item !== deleting) : [...folders.value, path]
-    if (!await ssh.save({ sessionFolders })) return
+    if (!await ssh.save({ sessionFolders, ...(deleting && skipNext.value ? { confirmDeleteFolder: false } : {}) })) return
     directory.value = undefined
     await nextTick()
     if (deleting) catalog.value?.removed()
@@ -60,10 +70,10 @@ export function useCatalogActions(ssh: ReturnType<typeof useSSH>, profiles: Comp
   }
 
   // 删除和改名共享凭据变更路径。旧版可含斜线，遇到关联键歧义时拒绝改写。
-  async function commit(list: Profile[], changes: KeyChange[]) {
+  async function commit(list: Profile[], changes: KeyChange[], silence = false) {
     const error = profilesError(list)
     if (error) { ssh.error = error; return false }
-    const update = { profiles: list, sessionFolders: folders.value }
+    const update = { profiles: list, sessionFolders: folders.value, ...(silence ? { confirmDeleteSession: false } : {}) }
     if (!changes.length) return ssh.save(update)
     const keys = new Set(list.map(credentialKey))
     if (keys.size !== list.length || changes.some(change => keys.has(change.from))) {
@@ -95,15 +105,15 @@ export function useCatalogActions(ssh: ReturnType<typeof useSSH>, profiles: Comp
     // 跨目录搜索只改公共字段时留在搜索结果内。
     if (items.every(p => p.group === items[0].group)) catalog.value?.saved(indices[0], indices)
   }
-  async function remove() {
-    if (!removing.value) return
-    const indices = new Set(removing.value)
-    const changes = removing.value.map(i => ({ from: credentialKey(profiles.value[i]), to: '' }))
-    if (!await commit(profiles.value.filter((_, i) => !indices.has(i)), changes)) return
+  async function remove(selected = removing.value) {
+    if (!selected?.length || ssh.busy) return
+    const indices = new Set(selected)
+    const changes = selected.map(i => ({ from: credentialKey(profiles.value[i]), to: '' }))
+    if (!await commit(profiles.value.filter((_, i) => !indices.has(i)), changes, skipNext.value)) return
     removing.value = undefined
     await nextTick()
     catalog.value?.removed()
   }
-  return { groups, directory, removing, editing, edited, copied, folderDialog, saveFolder, copy, paste,
+  return { groups, directory, removing, skipNext, requestRemove, editing, edited, copied, folderDialog, saveFolder, copy, paste,
     updateProfiles, saveMultiple, remove }
 }

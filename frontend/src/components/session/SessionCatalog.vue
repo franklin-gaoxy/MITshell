@@ -128,7 +128,7 @@ function step(e: KeyboardEvent) {
     if (rows.value[index]) select(rows.value[index], e)
     reveal()
   } else if (e.key === 'Enter' && !e.repeat) open(choice.value ?? rows.value[0])
-  else if (e.key === 'Delete' && e.target === list.value && choice.value && !props.readonly)
+  else if (e.key === 'Delete' && !e.repeat && e.target === list.value && choice.value && !props.readonly)
     act('remove')
   else if (e.key === 'Backspace' && e.target === list.value && folder.value) up()
   else return

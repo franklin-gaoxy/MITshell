@@ -63,7 +63,11 @@ func desktopClient(t *testing.T, d Desktop, hosts string) func(string, result) r
 	}
 	t.Cleanup(func() { cs.Close() })
 	list, err := cs.ListTools(ctx, nil)
-	if err != nil || len(list.Tools) != 16 {
+	expected := 16
+	if d.Control {
+		expected = 24
+	}
+	if err != nil || len(list.Tools) != expected {
 		t.Fatal("desktop discovery", err)
 	}
 	return func(tool string, args result) result {

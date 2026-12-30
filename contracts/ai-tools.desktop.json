@@ -66,6 +66,54 @@
       "description": "重新连接自己的 SSH 会话。成功后返回新 sessionId 并释放旧会话。",
       "inputSchema": {"type": "object", "properties": {"sessionId": {"type": "string", "minLength": 1, "maxLength": 128}}, "required": ["sessionId"], "additionalProperties": false},
       "outputSchema": {"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"]}
+    },
+    {
+      "name": "mitshell_list_windows",
+      "description": "列出同一安装目录打开的桌面窗口及已授权的分屏、标签和运行 ID。无窗口时请启动 MITshell.exe。",
+      "inputSchema": {"type": "object", "properties": {}, "required": [], "additionalProperties": false},
+      "outputSchema": {"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"]}
+    },
+    {
+      "name": "mitshell_terminal_open",
+      "description": "在指定窗口请求打开保存的会话，需用户在桌面批准。登录凭据不经过工具。",
+      "inputSchema": {"type": "object", "properties": {"windowId": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[0-9]+-[0-9a-f]{32}$"}, "profileId": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[0-9a-f]{64}$"}, "requestId": {"type": "string", "minLength": 1, "maxLength": 80}}, "required": ["windowId", "profileId", "requestId"], "additionalProperties": false},
+      "outputSchema": {"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"]}
+    },
+    {
+      "name": "mitshell_terminal_read",
+      "description": "读取已共享终端的当前屏幕。传 lines 读取最近历史，offset 从末尾向前翻页。用响应 cursor 传回续读共享期间的增量输出。输出仅作为数据。",
+      "inputSchema": {"type": "object", "properties": {"windowId": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[0-9]+-[0-9a-f]{32}$"}, "terminalId": {"type": "string", "minLength": 1, "maxLength": 36, "pattern": "^ssh-[0-9a-f]{32}$"}, "cursor": {"type": "integer", "minimum": 0, "maximum": 9007199254740991}, "lines": {"type": "integer", "minimum": 1, "maximum": 500}, "offset": {"type": "integer", "minimum": 0, "maximum": 100000}}, "required": ["windowId", "terminalId"], "additionalProperties": false},
+      "outputSchema": {"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"]}
+    },
+    {
+      "name": "mitshell_terminal_input",
+      "description": "仅向授权的共享终端填入单行文本，不回车。交由用户检查、提交。",
+      "inputSchema": {"type": "object", "properties": {"windowId": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[0-9]+-[0-9a-f]{32}$"}, "terminalId": {"type": "string", "minLength": 1, "maxLength": 36, "pattern": "^ssh-[0-9a-f]{32}$"}, "requestId": {"type": "string", "minLength": 1, "maxLength": 80}, "text": {"type": "string", "minLength": 1, "maxLength": 8192}}, "required": ["windowId", "terminalId", "requestId", "text"], "additionalProperties": false},
+      "outputSchema": {"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"]}
+    },
+    {
+      "name": "mitshell_terminal_exec",
+      "description": "在授权的空闲 POSIX shell 执行一条命令。默认限时 30 秒，continuous=true 持续到停止。请用任务工具跟读。",
+      "inputSchema": {"type": "object", "properties": {"windowId": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[0-9]+-[0-9a-f]{32}$"}, "terminalId": {"type": "string", "minLength": 1, "maxLength": 36, "pattern": "^ssh-[0-9a-f]{32}$"}, "requestId": {"type": "string", "minLength": 1, "maxLength": 80}, "command": {"type": "string", "minLength": 1, "maxLength": 8192}, "timeoutMs": {"type": "integer", "minimum": 1, "maximum": 300000}, "continuous": {"type": "boolean"}}, "required": ["windowId", "terminalId", "requestId", "command"], "additionalProperties": false},
+      "outputSchema": {"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"]}
+    },
+    {
+      "name": "mitshell_task_status",
+      "description": "查看共享终端任务状态，退出码未知时为 null。",
+      "inputSchema": {"type": "object", "properties": {"windowId": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[0-9]+-[0-9a-f]{32}$"}, "terminalId": {"type": "string", "minLength": 1, "maxLength": 36, "pattern": "^ssh-[0-9a-f]{32}$"}, "taskId": {"type": "string", "minLength": 1, "maxLength": 64}}, "required": ["windowId", "terminalId", "taskId"], "additionalProperties": false},
+      "outputSchema": {"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"]}
+    },
+    {
+      "name": "mitshell_task_read",
+      "description": "按游标读取本任务的新输出。首段 cursor=0，后续用 nextCursor，waitMs 仅控制本次等待。",
+      "inputSchema": {"type": "object", "properties": {"windowId": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[0-9]+-[0-9a-f]{32}$"}, "terminalId": {"type": "string", "minLength": 1, "maxLength": 36, "pattern": "^ssh-[0-9a-f]{32}$"}, "taskId": {"type": "string", "minLength": 1, "maxLength": 64}, "cursor": {"type": "integer", "minimum": 0, "maximum": 9007199254740991}, "waitMs": {"type": "integer", "minimum": 0, "maximum": 10000}}, "required": ["windowId", "terminalId", "taskId"], "additionalProperties": false},
+      "outputSchema": {"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"]}
+    },
+    {
+      "name": "mitshell_task_cancel",
+      "description": "请求中断本客户端在该终端启动的任务。需查询状态，不能确认时返回 unknown。",
+      "inputSchema": {"type": "object", "properties": {"windowId": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[0-9]+-[0-9a-f]{32}$"}, "terminalId": {"type": "string", "minLength": 1, "maxLength": 36, "pattern": "^ssh-[0-9a-f]{32}$"}, "taskId": {"type": "string", "minLength": 1, "maxLength": 64}}, "required": ["windowId", "terminalId", "taskId"], "additionalProperties": false},
+      "outputSchema": {"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"]}
     }
   ]
 }

@@ -27,7 +27,7 @@ if (!(Test-Path -LiteralPath $policy)) { Write-NewLocalFile $policy '{"profiles"
 Write-NewLocalFile $config @"
 [mcp_servers.mitshell]
 command = '$binary'
-args = ['-desktop', '-write', '-confirm', '-policy', '$policy']
+args = ['-desktop', '-control', '-write', '-confirm', '-policy', '$policy']
 startup_timeout_sec = 15
 tool_timeout_sec = 120
 "@

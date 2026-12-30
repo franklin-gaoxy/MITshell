@@ -39,6 +39,8 @@ type connection struct {
 	cancel context.CancelFunc
 }
 type Service struct {
+	leases      map[string]uint64
+	owner       string
 	desktop     *Desktop
 	writes      sync.Mutex
 	mu          sync.Mutex
@@ -75,7 +77,7 @@ func (s *Service) Close() {
 }
 
 func (s *Service) connect(ctx context.Context, p profile, replace string) result {
-	client, code := dial(ctx, p, s.hosts)
+	client, code := dialWith(ctx, p, s.hosts, s.desktop)
 	if code != "" {
 		return failure(code)
 	}

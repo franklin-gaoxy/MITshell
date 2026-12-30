@@ -21,6 +21,8 @@ export interface DirectoryPort {
   SavePreferencesAt(global: Record<string, unknown>, dest: string, reuse: boolean): Promise<void>
 }
 export type Bridge = FilePort & KeyPort & DirectoryPort & SSHPort & LogPort & SecretPort & {
+  AIReply(id: string, response: Record<string, unknown>): Promise<void>
+  ComposePeers(): Promise<{ id: string; label: string }[]>
   Send(input: Input): Promise<Receipt>
   Fullscreen(enabled: boolean): Promise<void>
   Quit(): Promise<void>
@@ -41,6 +43,7 @@ export function createHost() {
     WindowSetDarkTheme?(): void
     WindowSetLightTheme?(): void
     WindowSetSystemDefaultTheme?(): void
+    EventsOn(name: 'ai-request', fn: (id: string, data: string) => void): () => void
     EventsOn(name: 'sftp-progress', fn: ProgressListener): () => void
     EventsOn(name: string, fn: (id: string) => void): () => void
   } }).runtime
@@ -63,6 +66,13 @@ export function createHost() {
       else if (base === 'light') runtime?.WindowSetLightTheme?.()
       else runtime?.WindowSetSystemDefaultTheme?.()
     },
+    onAI(request: (id: string, data: string) => void, expired: (id: string) => void) {
+      const stop = runtime?.EventsOn('ai-request', request)
+      const cancel = runtime?.EventsOn('ai-expired', expired)
+      return () => { stop?.(); cancel?.() }
+    },
+    replyAI: (id: string, response: Record<string, unknown>) => bridge.AIReply(id, response),
+    composePeers: () => bridge.ComposePeers(),
     files: bridge as FilePort,
     // 文件窗口关闭后解除事件订阅。
     onFileProgress(fn: ProgressListener) { return runtime?.EventsOn('sftp-progress', fn) },

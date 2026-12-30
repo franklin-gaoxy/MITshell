@@ -6,6 +6,7 @@ import type { Terminal } from '@xterm/xterm'
 import { createHost } from '../adapters/host'
 import { actions, type Action } from '../core/actions'
 import { effectiveTable, formatChord, menuMnemonic, parseChord, resolveKey, type KeyContext } from '../core/keys'
+import { sendPrompts, type Prompt } from '../core/prompts'
 import type { Intent } from '../core/send'
 import { createDelivery } from '../core/delivery'
 import { resolveCommand, type Command } from '../core/commands'
@@ -15,6 +16,7 @@ import { useWorkspace, type Id } from '../core/workspace'
 import type ComposePane from '../components/command/ComposePane.vue'
 import { useLogs } from './useLogs'
 import type { Profile } from '../core/ssh'
+import { useAI } from './useAI'
 import { useSSH } from './useSSH'
 import { useMenus } from './useMenus'
 
@@ -72,11 +74,11 @@ export function useShell() {
   const selected = ref(false)
   const terms = new Map<Id, Terminal>()
   const logs = useLogs(host, notice)
-  const ssh = useSSH(host, terms, activate, notice)
+  const ssh = useSSH(host, terms, activate, notice, (id, data) => ai.output(id, data))
   const table = computed(/* 合并用户主键位 */ () => effectiveTable(prefs.preview.keyBindings))
   const keyManager = ref(false)
   const about = ref(false)
-  const message = ref<{ title: string; body: string; preview?: string; rememberPaste?: boolean; resolve?: (ok: boolean) => void }>()
+  const message = ref<{ title: string; body: string; preview?: string; keys: Prompt[]; remember?: boolean; resolve?: (ok: boolean) => void }>()
   const menus = useMenus(run)
   watch(() => prefs.ready ? prefs.activeStyle?.base ?? 'light' : undefined, base => host.titleTheme(base))
   const stylePicker = ref<HTMLInputElement>()
@@ -92,7 +94,7 @@ export function useShell() {
     readingStyle.value = true
     styleIssue.value = ''
     try { styleDraft.value = await readStyle(file) }
-    catch (err) { message.value = { title: '导入风格失败', body: String(err) } }
+    catch (err) { inform(String(err), 'showStyleError', '导入风格失败') }
     finally { readingStyle.value = false }
   }
   async function applyStyle(id: StyleId, custom?: CustomStyle) {
@@ -106,12 +108,20 @@ export function useShell() {
       else status.value = String(err)
     }
   }
-  // 只读同一窗口的已挂载编辑器。
+  // 只由撰写框的“全部 MITshell”操作读取其他进程，确认时使用这次发现的名称。
+  const peerLabels = new Map<Id, string>()
+  async function otherWindows() {
+    const peers = await host.composePeers()
+    if (modal()) throw new Error('已取消发送')
+    peerLabels.clear()
+    for (const peer of peers) peerLabels.set(peer.id, peer.label)
+    return [...peerLabels.keys()]
+  }
   const commands = useCommands(host.preferences, composer, deliver,
-    /* 填入时显示撰写窗格 */ () => { bars.compose = true }, notice)
+    /* 填入时显示撰写窗格 */ () => { bars.compose = true }, notice, otherWindows)
   // 所有模态入口都要阻断业务按键和异步抢焦点。
   function modal() {
-    return !!(refreshing.value || highlights.value || keyManager.value || about.value || styleDraft.value || readingStyle.value || fileTarget.value || logs.target || appearance.value || ssh.panel || ssh.connecting || message.value || prefs.editing || commands.panel || commands.target)
+    return !!(ai.approval || refreshing.value || highlights.value || keyManager.value || about.value || styleDraft.value || readingStyle.value || fileTarget.value || logs.target || appearance.value || ssh.panel || ssh.connecting || message.value || prefs.editing || commands.panel || commands.target)
   }
 
   // 使用实际生效的键位生成提示。
@@ -121,6 +131,9 @@ export function useShell() {
     if (raw === undefined) return actions[action].hint
     const chord = parseChord(raw)
     return chord ? formatChord(chord) : '未绑定'
+  }
+  function canCompose() {
+    return !commands.discovering && ws.canCompose
   }
   // 菜单和工具按钮共用可用性条件。
   function disabled(action: Action, id = menus.popup.value?.id ?? ws.active) {
@@ -135,9 +148,9 @@ export function useShell() {
       case 'default-properties': return prefs.saving
       case 'new-tab': case 'ssh': return prefs.saving
       case 'copy': return !selected.value
-      case 'submit': return !ws.session(id)?.connected || !bars.compose || !ws.draftText
+      case 'submit': return !canCompose() || !bars.compose || !ws.draftText
       case 'send-to': return !bars.compose || !ws.draftText
-      case 'send-selection': return !ws.session(id)?.connected || !bars.compose || !composer.value?.selected
+      case 'send-selection': return !canCompose() || !bars.compose || !composer.value?.selected
       case 'settings': case 'keys': case 'mouse': case 'highlights': case 'manage-commands': return prefs.saving
       case 'split-right': return !ws.canArrange('right')
       case 'split-down': return !ws.canArrange('down')
@@ -178,33 +191,47 @@ export function useShell() {
   function notice(err: unknown) {
     status.value = err instanceof Error ? err.message : '操作失败，请检查窗口权限'
   }
-  // 只读提示弹窗，供设置页告知键位冲突等结果。
-  function inform(body: string) { if (message.value === undefined) message.value = { title: '快捷键', body } }
-  // 结束确认，取消时不发送。
+  function inform(body: string, key: Prompt = 'showShortcutConflict', title = '快捷键') {
+    if ((prefs.draft ?? prefs.saved)[key] === false) {
+      status.value = body
+      return
+    }
+    if (!message.value) message.value = { title, body, keys: [key] }
+  }
+  function silence(...keys: Prompt[]) {
+    const patch = Object.fromEntries(keys.map(key => [key, false]))
+    if (prefs.draft) Object.assign(prefs.draft, patch)
+    else void prefs.update(host.preferences, patch).catch(() => {
+      status.value = '未能保存提示框设置，下次仍会提示'
+    })
+  }
+  // 取消、关闭、Esc 均不记忆。偏好写入结果不影响本次发送，也不重试命令。
   function answer(ok: boolean) {
     const pending = message.value
     message.value = undefined
     pending?.resolve?.(ok)
-    // 保存选项与发送独立，写入偏好失败也不重发粘贴内容。
-    if (ok && pending?.rememberPaste) {
-      void prefs.update(host.preferences, { confirmMultilinePaste: false }).catch(
-        /* 保留原来的确认策略 */ () => { status.value = '未能记住多行粘贴选择，下次仍会提示' })
-    }
+    if (ok && pending?.remember) silence(...pending.keys)
   }
-  // 多行确认固定目标与原文，不允许叠加两个模态窗口。
-  const dispatch = createDelivery(host.transport, (ids, multiline, text, execute, source) => new Promise(/* 等待明确确认 */ resolve => {
+  function targetLabel(id: Id) {
+    return peerLabels.get(id) ?? ((ws.name(id) || '已关闭') + ' (' + (ws.address(id) || id) + ')')
+  }
+  const ai = useAI(host, terms, modal, profile => ssh.open(ws.active, profile),
+    async intent => (await dispatch(intent)).ok, notice)
+  const dispatch = createDelivery({
+    send(input) {
+      if (input.source !== 'ai') ai.human(input.sessionId)
+      return host.transport.send(input)
+    },
+  }, (ids, multiline, text, execute, source) => new Promise(resolve => {
     if (modal()) return resolve(false)
-    const paste = source === 'paste' && multiline && ids.length === 1 && !execute
-    if (paste && !prefs.preview.confirmMultilinePaste) return resolve(true)
+    const keys = sendPrompts(source, multiline, ids.length).filter(key => prefs.prompt(key))
+    if (!keys.length) return resolve(true)
     message.value = {
-      rememberPaste: paste ? false : undefined,
-      title: '确认发送', body: (multiline ? '内容包含换行。' : '') + (execute ? '发送并回车' : '仅发送原文') +
-        '，共 ' + ids.length + ' 个会话：\n' +
-        ids.map(/* 展示确认时的原目标 */ id => ws.name(id) + ' (' + ws.address(id) + ')').join('\n'),
-      preview: text,
-      resolve,
+      keys, title: '确认发送', body: (multiline ? '内容包含换行。' : '') + (execute ? '发送并回车' : '仅发送原文') +
+        '，共 ' + ids.length + ' 个会话：\n' + ids.map(targetLabel).join('\n'),
+      preview: text, resolve,
     }
-  }), /* 在写入及回执时检查存活 */ id => terms.has(id) && !!ws.session(id)?.connected)
+  }), id => id.startsWith('peer:') || (terms.has(id) && !!ws.session(id)?.connected))
   // 一次发送收齐逐目标结果，失败不重试。
   async function deliver(intent: Intent) {
     try {
@@ -212,9 +239,9 @@ export function useShell() {
       if (result.failures.length) {
         const summary = '成功 ' + (result.count - result.failures.length) + '，失败 ' + result.failures.length + '。未自动重试。'
         const details = result.failures.map(/* 同名标签用稳定地址区分 */ f =>
-          (ws.name(f.id) || '已关闭') + ' (' + f.id + ')：' + f.reason).join('\n')
+          targetLabel(f.id) + '：' + f.reason).join('\n')
         status.value = summary + ' ' + details
-        if (!modal() && intent.source !== 'terminal') message.value = { title: '发送结果', body: summary + '\n' + details }
+        if (!modal() && intent.source !== 'terminal') inform(summary + '\n' + details, 'showSendFailure', '发送结果')
       }
       return result.ok
     } catch (err) { notice(err); return false }
@@ -227,6 +254,7 @@ export function useShell() {
       if (session?.profile && !session.pending && (intent.text === '\r' || intent.text === '\n')) void run('reconnect', id)
       return false
     }
+    if (intent.source === 'terminal' && intent.text) ai.human(id)
     return deliver({ ...intent, targets: [id] })
   }
   // 单击立即发送后归还原终端焦点，填入和选目标时不抢焦点。
@@ -420,7 +448,7 @@ export function useShell() {
     window.removeEventListener('keydown', keydown, true)
     document.removeEventListener('fullscreenchange', syncScreen)
   })
-  return { toggleHeader, fileTarget, keyManager, highlights, highlightError, browseHighlights, saveHighlights, about, stylePicker, styleDraft, styleIssue, loadStyle, applyStyle, logs, appearance, applyDisplay, ssh, ws, prefs, commands, composer, bars, status, activeTerm, locks, settingsPage,
-    message, answer, inform, register, sync, activate, notice, send, quick, run, savePreferences,
+  return { ai, toggleHeader, fileTarget, keyManager, highlights, highlightError, browseHighlights, saveHighlights, about, stylePicker, styleDraft, styleIssue, loadStyle, applyStyle, logs, appearance, applyDisplay, ssh, ws, prefs, commands, composer, bars, status, activeTerm, locks, settingsPage,
+    message, answer, silence, inform, register, sync, activate, notice, send, quick, run, savePreferences,
     controls: { disabled, pressed, hint }, ...menus, context }
 }

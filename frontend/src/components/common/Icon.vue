@@ -33,6 +33,8 @@ const paths: Record<string, string> = {
   'compose-pane': 'M2 13.5h12M3 11l1-4 6-6 3 3-6 6zM4 7l3 3',
   'quick-bar': 'M10 14H1.5V2H13v5M4 5h1v1H4zM8 5h1v1H8zM4 9h1v1H4zM8 9h1v1H8zM12 9v5l3-2.5z',
   command: 'M10 14H1V2h12v5M4 5h6M7 5v6M12 9v5l3-2.5z',
+  'send-command': 'M1.5 1.5L14.5 8l-13 6.5L4 8zM4 8h10',
+  windows: 'M1 6h9v8H1zM4 6V3.5h8.5V11H10M7 3.5V1h8v7h-2.5',
   submit: 'M1.5 2.5h13v11h-13zM4.5 5.5L7 8l-2.5 2.5m4 0h3',
   plus: 'M8 4v8M4 8h8',
   check: 'M3.5 8l3 3 6-6',

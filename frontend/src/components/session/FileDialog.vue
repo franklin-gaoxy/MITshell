@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { usePreferences } from '../../core/settings'
 import DialogFrame from '../common/DialogFrame.vue'
 import Icon from '../common/Icon.vue'
 import CatalogMenu from './CatalogMenu.vue'
@@ -13,7 +14,9 @@ const props = defineProps<{
   port: FilePort
   subscribe: (fn: ProgressListener) => (() => void) | undefined
 }>()
-const emit = defineEmits<{ close: [] }>()
+const emit = defineEmits<{ close: []; silence: [] }>()
+const prefs = usePreferences()
+const skipNext = ref(false)
 const { id, port } = props
 const dir = ref('')
 const input = ref('')
@@ -143,17 +146,23 @@ function moveMany(target: string) {
   if (items) void batch({ action: 'move', dir: dir.value, items, target })
 }
 
-// 删除必须先显示名称清单，未点确认前不调用宿主。
+// 根据独立的远端删除偏好决定是否展示清单。两条路径都只操作点击时的快照。
 function askDelete() {
   menu.value = undefined
-  if (operable.value) deleting.value = { action: 'delete', dir: dir.value, items: snapshot() }
+  if (!operable.value) return
+  skipNext.value = false
+  const request: FileBatch = { action: 'delete', dir: dir.value, items: snapshot() }
+  if (prefs.prompt('confirmDeleteRemote')) deleting.value = request
+  else void batch({ ...request, confirmed: true })
 }
 
 // 先清除确认状态，重复点击不会二次提交。
 function confirmDelete() {
   const request = deleting.value
   deleting.value = undefined
-  if (request) void batch({ ...request, confirmed: true })
+  if (!request) return
+  if (skipNext.value) emit('silence')
+  void batch({ ...request, confirmed: true })
 }
 
 // 成功后重新获取目录，不根据旧行号修改本地列表。
@@ -253,6 +262,7 @@ onBeforeUnmount(/* 解绑窗口级进度订阅 */ () => unsubscribe?.())
       <ul><li v-for="item in deleting.items" :key="item.name">{{ item.name }}{{ item.directory ? '/' : '' }}</li></ul>
     </div>
     <footer>
+      <label class="remember-paste"><input type="checkbox" v-model="skipNext" :disabled="prefs.saving || prefs.readOnly">不再确认永久删除远端项目</label>
       <button class="remove" @click="confirmDelete">确认删除</button>
       <button class="primary" autofocus @click="deleting = undefined">取消</button>
     </footer>

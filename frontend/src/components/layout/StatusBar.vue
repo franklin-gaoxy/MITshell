@@ -35,6 +35,7 @@ watch(/* 使用稳定实例作为订阅边界 */ () => props.terminal, (term, _,
     <span class="status-text" role="status" :class="{ warn: status }" :title="status">
       {{ status || ws.address(ws.active) }}
     </span>
+    <slot />
     <span><Icon name="terminal" />{{ ws.connection(ws.active) }}</span>
     <button v-if="ws.session(ws.active)?.log" class="warn" title="会话日志" @click="emit('logs')">正在记录</button>
 

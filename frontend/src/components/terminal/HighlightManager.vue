@@ -7,7 +7,7 @@ import DialogFrame from '../common/DialogFrame.vue'
 import HighlightRuleDialog from './HighlightRuleDialog.vue'
 
 const props = defineProps<{ current?: string; canApply: boolean; error: string }>()
-const emit = defineEmits<{ save: [sets: HighlightSet[], group?: string]; cancel: [] }>()
+const emit = defineEmits<{ save: [sets: HighlightSet[], group?: string]; cancel: []; silence: [] }>()
 const prefs = usePreferences()
 // 独立副本允许取消整轮操作，包括改名、删除、调整优先级。
 const sets = ref<HighlightSet[]>(JSON.parse(JSON.stringify(prefs.highlightSets)))
@@ -18,6 +18,12 @@ const rule = computed(/* 当前表格行 */ () => group.value?.rules[index.value
 const editor = ref<{ rule: HighlightRule; index: number }>()
 const naming = ref<{ title: string; name: string }>()
 const removing = ref(false)
+const skipNext = ref(false)
+function askRemove() {
+  skipNext.value = false
+  if (prefs.prompt('confirmDeleteHighlight')) removing.value = true
+  else removeSet()
+}
 const error = computed(() => setsError(sets.value) || props.error)
 const invalidName = computed(() => {
   if (!naming.value) return ''
@@ -40,6 +46,7 @@ function nameSet() {
 }
 // 删除后引用旧 ID 的会话自动回退到无，不会因同名集合而误用。
 function removeSet() {
+  if (skipNext.value) emit('silence')
   sets.value = sets.value.filter(item => item !== group.value)
   index.value = 0
   removing.value = false
@@ -81,7 +88,7 @@ function cancel() {
             <button aria-keyshortcuts="Alt+N" :disabled="sets.length >= 64" @click="naming = { title: '新建', name: '' }">新建(N)</button>
             <button aria-keyshortcuts="Alt+S" :disabled="!group || sets.length >= 64" @click="naming = { title: '另存为', name: group.name + ' 副本' }">另存为(S)</button>
             <button :disabled="!group" @click="naming = { title: '重命名', name: group.name }">重命名</button>
-            <button aria-keyshortcuts="Alt+D" :disabled="!group" @click="removing = true">删除(D)</button>
+            <button aria-keyshortcuts="Alt+D" :disabled="!group" @click="askRemove">删除(D)</button>
             <button aria-keyshortcuts="Alt+C" :disabled="!group || !canApply || prefs.readOnly" title="保存全部定义并应用到当前目标"
               @click="emit('save', sets, group.id)">设置为当前组(C)</button>
           </div>
@@ -132,7 +139,9 @@ function cancel() {
   </DialogFrame>
   <DialogFrame v-if="removing" title="删除突出显示集" @cancel="removing = false">
     <div class="message">删除“{{ group.name }}”？保存后，引用此集的会话将不再显示这些规则。</div>
-    <footer><button @click="removeSet">删除</button><button autofocus @click="removing = false">取消</button></footer>
+    <footer>
+      <label class="remember-paste"><input type="checkbox" v-model="skipNext" :disabled="prefs.saving || prefs.readOnly">不再确认删除突出显示集</label>
+      <button @click="removeSet">删除</button><button autofocus @click="removing = false">取消</button></footer>
   </DialogFrame>
 </template>
 

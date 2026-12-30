@@ -46,7 +46,7 @@ function all() {
         <label><input type="checkbox" v-model="enter">发送并回车</label>
       </div>
       <pre class="command-preview">{{ selected ? request.selection : request.text }}</pre>
-      <small>仅本次发送有效。多行或多目标会再确认一次。</small>
+      <small>仅本次发送有效，不改变撰写框的发送范围。</small>
     </div>
     <footer>
       <button :disabled="invalid" @click="emit('send', [...ids], selected, enter)">发送</button>

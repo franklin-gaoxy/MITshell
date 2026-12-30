@@ -1,5 +1,7 @@
 # 架构与替换边界
 
+[P8 设计方案](P8_AI_CONTROL.md) 规划了 MCP 和 CLI 共用的本机控制接口、共享终端读写边界和运行状态。以下记录当前实现。
+
 ## 当前实现
 
 ```text
@@ -32,7 +34,7 @@ folders.go 中 TransferFolder 每次任务只开一个 SFTP 通道，预先枚�
 | 宿主 | createHost 提供 transport、name、fullscreen | 单列 WindowPort、ClipboardPort 与管理独立窗口的能力标记 |
 | 设置 | resolveSettings 和 PreferencesPort.load/save | 按 profileId 读写覆盖项 |
 | 连接 | 预览初始两个 ID，新增会话使用递增 ID | SessionPort.open/duplicate/resize/close/subscribe，输出流与回执分离 |
-| [AI 自动化](AI_TOOLS.md) | 本地 MCP stdio → internal/automation.Service → prefs.Store 或独立 SSH exec，无需 WebView | 配置共用 revision 和文件锁。桌面在线元数据由 active 目录下的临时文件及进程锁标识。授权策略和信任记录独立，保持终端隔离 |
+| [AI 自动化](AI_TOOLS.md) | 本地 MCP stdio → internal/automation.Service → prefs.Store 或独立 SSH exec，无需 WebView | 配置共用 revision 和文件锁。桌面在线元数据由 active 目录下的临时文件及进程锁标识。独立 SSH 默认用 known_hosts，saved 模式复用 GUI 的凭据与主机指纹 |
 | 敏感数据 | 无凭据 | 仅后端持凭据，前端接触凭据引用和授权结果 |
 
 切换步骤为实现等价的输入、输出、错误和窗口行为，注册到 createHost，跑共享样例及路由测试，再做单窗与两窗冒烟。只有宿主适配器和构建入口可依赖具体绑定。真实桌面桥不可用时，正式版须明确报错，禁止自动把真实连接伪装成回显。前端 fixtures 和 Go Echo 仅在离线测试中加载。
@@ -62,9 +64,13 @@ session.Manager 在每个连接上仅允许一个 Read，最多 32 KiB。xterm �
 
 ## 批量会话保存
 
+撰写跨窗口路由由 [internal/compose](../internal/compose/hub.go) 负责。每进程一个本机命名管道，限制当前用户，双方核对进程、Windows 会话、用户与可执行文件路径。活动文件仅补充进程号与临时会话 ID，不写正文。MCP 不能使用撰写通道，来自其他窗口的撰写输入会先通知目标窗口暂停 AI。见[发送协议](PROTOCOL.md)。
+
+共享终端通过独立的 Windows 命名管道工作。`internal/compose/control_windows.go` 检查用户、登录会话及同目录程序，`control_desktop.go` 以一次性请求号将请求交到拥有该终端的 WebView。`useAI.ts` 校验开关、标签权限、客户端、人工输入和连接状态，`useSSH.ts` 将唯一 PTY 读取流同时提供给 xterm 和 `aiTerminal.ts`。后者解析本次命令的随机 OSC 标记，分别缓存终端增量和命令输出。共享执行经原发送队列绑定单个连接 ID，禁止广播和重试。
+
 桌面与 MCP 共用 internal/prefs.OpenLocation 和 NewDirectoryStore。location.go 管目录切换和进程锁，sessions.go 的 Migrate、expand、saveTree 负责 v3 迁移、目录读取、临时目录交换及备份。对外仍提供 profiles 和 sessionFolders 两个内存字段，普通偏好写入不重建未变更的目录。revision 和目录摘要防止覆盖其他窗口或文件系统修改。设置和目录分别替换，断电中断时应先核对 Sessions、Sessions.bak 与设置备份。测试见 internal/prefs/directory_test.go。
 
-internal/secrets/keys.go 在宿主生成或导入密钥，DPAPI 加密后保存。storage_desktop.go 仅向界面提供公钥元数据。session.Manager.keyAuth 将 managed: 引用交给 Store.Signer 解密签名，兼容原有本地私钥路径。批量密钥会话直接走普通保存，密码批次使用独立凭据接口。测试见 keys_desktop_test.go、frontend/tests/toolbar.test.ts。
+internal/secrets/keys.go 在宿主生成或导入密钥，DPAPI 加密后保存。storage_desktop.go 仅向界面提供公钥元数据。session.Manager.KeyAuth 将 managed: 引用交给 Store.Signer 解密签名，兼容原有本地私钥路径。批量密钥会话直接走普通保存，密码批次使用独立凭据接口。测试见 keys_desktop_test.go、frontend/tests/toolbar.test.ts。
 
 会话窗口由 useCatalogSelection 按原行键和可见排序维护选区，core/catalog.ts 从 profiles 与 sessionFolders 计算目录。useCatalogActions 通过 useSSH.save 提交整批设置。会话改名、移动或删除时，Bridge.SaveCatalogPreferences 将来源和目标标识传给 internal/secrets.Store.UpdateCatalog，在原凭据文件锁内迁移或删除密文，拒绝覆盖既有目标，配置写入失败时回滚。两个文件间仍有异常断电窗口。复制粘贴只传公开字段。
 

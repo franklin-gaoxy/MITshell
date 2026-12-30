@@ -150,11 +150,11 @@ describe('焦点与按键', () => {
     expect(resolveKey({...ctrlC,key:'v',focus:'field'})).toBeUndefined()
   })
   it('输入法组合中和弹窗中禁止触发动作', () => {
-    const submit: KeyContext = { key:'Enter', ctrl:true, focus:'composer' }
+    const submit: KeyContext = { key:'Enter', ctrl:false, focus:'composer' }
     expect(resolveKey(submit)).toBe('submit')
     expect(resolveKey({...submit,composing:true})).toBeUndefined()
     expect(resolveKey({...submit,focus:'dialog'})).toBeUndefined()
-    expect(resolveKey({...submit,ctrl:false})).toBeUndefined()
+    expect(resolveKey({...submit,ctrl:true})).toBeUndefined()
   })
   it('普通模式下 Esc 透传，纯终端模式下可退出', () => {
     const esc: KeyContext = { key:'Escape',ctrl:false,focus:'terminal' }

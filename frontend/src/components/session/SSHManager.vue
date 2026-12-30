@@ -20,7 +20,7 @@ const panel = ssh.panel!
 const catalog = ref<InstanceType<typeof SessionCatalog>>()
 const invalid = computed(() => prefs.saved.profiles === undefined ? '' : profilesError(prefs.saved.profiles))
 const profiles = computed(() => invalid.value ? [] : (prefs.saved.profiles ?? []) as Profile[])
-const { groups, directory, removing, editing, edited, copied, folderDialog, saveFolder, copy, paste,
+const { groups, directory, removing, skipNext, requestRemove, editing, edited, copied, folderDialog, saveFolder, copy, paste,
   updateProfiles, saveMultiple, remove } = useCatalogActions(ssh, profiles, catalog)
 // 新建和默认属性采用同一模板，打开已有配置不会套用新值。
 const fresh = () => newProfile(prefs.saved.sessionDefaults, !!prefs.saved.theme)
@@ -229,7 +229,7 @@ async function pickKey() {
     :error="directory || editing || batch || editor || login || removing !== undefined ? '' : error"
     @batch="openBatch" @create="group => edit({ ...fresh(), group })" @edit="properties" @duplicate="duplicate" @copy="copy" @paste="paste"
     @mkdir="folderDialog" @rmdir="path => folderDialog('', path)"
-    @remove="indices => { ssh.error = ''; removing = indices }" @login="start" @cancel="cancel"
+    @remove="requestRemove" @login="start" @cancel="cancel"
     @startup="value => ssh.save({ showSessionsOnStartup: value })" />
   <DialogFrame v-if="directory" :title="directory.deleting ? '删除文件夹' : '新建文件夹'" class="ssh-confirm folder-dialog" @cancel="cancel">
     <div v-if="directory.deleting" class="message">确定删除空文件夹“{{ directory.deleting }}”？</div>
@@ -240,7 +240,8 @@ async function pickKey() {
     </div>
     <div v-if="error" class="warn" role="alert">{{ error }}</div>
     <footer>
-      <button :disabled="ssh.busy || (!directory.deleting && !directory.name)" @click="saveFolder">{{ directory.deleting ? '确认删除' : '确定' }}</button>
+      <label v-if="directory.deleting" class="remember-paste"><input type="checkbox" v-model="skipNext">不再确认删除空文件夹</label>
+      <button :disabled="ssh.busy || (!directory.deleting && !directory.name)" @click="saveFolder()">{{ directory.deleting ? '确认删除' : '确定' }}</button>
       <button :disabled="ssh.busy" :autofocus="!!directory.deleting" @click="cancel">取消</button>
     </footer>
   </DialogFrame>
@@ -257,7 +258,8 @@ async function pickKey() {
     </div>
     <div v-if="ssh.error" role="alert" class="warn">{{ ssh.error }}</div>
     <footer>
-      <button :disabled="ssh.busy" @click="remove">确认删除</button>
+      <label class="remember-paste"><input type="checkbox" v-model="skipNext">不再确认删除会话</label>
+      <button :disabled="ssh.busy" @click="remove()">确认删除</button>
       <button :disabled="ssh.busy" autofocus @click="cancel">取消</button>
     </footer>
   </DialogFrame>

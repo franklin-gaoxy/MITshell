@@ -1,3 +1,4 @@
+import { isScope, promptKeys, type Prompt, type Scope } from './prompts'
 import { sampleSets, setsError, type HighlightSet } from './highlights'
 import { validFont, validLineHeight, validSize, validTheme, type FontName, type TerminalTheme } from './display'
 import { preset, styleError, styleId, xshellStyle, type CustomStyle, type StyleId } from './style'
@@ -115,6 +116,12 @@ function sanitizeKeys(raw: Layer): KeyBindings {
 export function settingsError(layer: unknown): string {
   if (!layer || typeof layer !== 'object') return ''
   const p = layer as Layer
+  if ('aiEnabled' in p && typeof p.aiEnabled !== 'boolean') return 'AI 接入需为开关值'
+  if ('aiTimeout' in p && !validAITimeout(p.aiTimeout)) return '命令超时需为 1～300 秒的整数'
+  if ('composeScope' in p && !isScope(p.composeScope)) return '撰写发送范围无效'
+  for (const key of promptKeys) {
+    if (key in p && typeof p[key] !== 'boolean') return key === 'confirmMultilinePaste' ? '多行粘贴确认需为开关值' : '提示框选项需为开关值'
+  }
   if ('headerMode' in p && !validHeaderMode(p.headerMode)) return '菜单栏和地址栏显示方式无效'
   if ('headerExpanded' in p && typeof p.headerExpanded !== 'boolean') return '顶部展开状态需为开关值'
   if ('sharedDraft' in p && typeof p.sharedDraft !== 'boolean') return '共享草稿需为开关值'
@@ -125,7 +132,6 @@ export function settingsError(layer: unknown): string {
   if ('theme' in p && !validTheme(p.theme)) return '终端主题无效'
   if ('scrollback' in p && !(typeof p.scrollback === 'number' && Number.isInteger(p.scrollback) && p.scrollback >= 0 && p.scrollback <= 100000)) return '历史行数需为 0～100000 的整数'
   if ('clearAfterSend' in p && typeof p.clearAfterSend !== 'boolean') return '发送后清空需为开关值'
-  if ('confirmMultilinePaste' in p && typeof p.confirmMultilinePaste !== 'boolean') return '多行粘贴确认需为开关值'
   if ('copyOnSelect' in p && typeof p.copyOnSelect !== 'boolean') return '选中自动复制需为开关值'
   if ('rightClick' in p && !(p.rightClick === 'menu' || p.rightClick === 'paste' || p.rightClick === 'none')) return '右键操作只能是菜单、粘贴或不执行操作'
   if ('wordSeparator' in p && !(typeof p.wordSeparator === 'string' && p.wordSeparator.length <= 64)) return '分隔符最多 64 个字符'
@@ -173,6 +179,9 @@ export function settingsError(layer: unknown): string {
 }
 
 // 高度只记录拖动结束后的整数，实际可见高度仍受窗口约束。
+function validAITimeout(v: unknown): v is number {
+  return typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 300
+}
 function validHeight(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 60 && value <= 4096
 }
@@ -239,6 +248,9 @@ export const usePreferences = defineStore('preferences', {
     preview: state => state.draft === null ? resolveSettings(state.saved) : resolveSettings(state.draft),
     editing: state => state.draft !== null,
     // 仅在保存后切换草稿所属，取消设置不会影响编辑状态。
+    aiTimeout: state => validAITimeout(state.saved.aiTimeout) ? state.saved.aiTimeout : 30,
+    composeScope: (state): Scope => isScope(state.saved.composeScope) ? state.saved.composeScope : 'current',
+    prompt: state => (key: Prompt) => state.saved[key] !== false,
     sharedDraft: state => state.saved.sharedDraft === true,
     // 缺省高度交给响应式样式决定。
     composeHeight: state => validHeight(state.saved.composeHeight) ? state.saved.composeHeight : undefined,
@@ -259,7 +271,10 @@ export const usePreferences = defineStore('preferences', {
         if (styleError(this.saved.customStyle)) delete this.saved.customStyle
         if (!styleId(this.saved.uiStyle) || (this.saved.uiStyle === 'custom' && !this.saved.customStyle)) delete this.saved.uiStyle
         if (defaultsError(this.saved.sessionDefaults)) delete this.saved.sessionDefaults
-        if (typeof this.saved.confirmMultilinePaste !== 'boolean') delete this.saved.confirmMultilinePaste
+        for (const key of promptKeys) if (typeof this.saved[key] !== 'boolean') delete this.saved[key]
+        if (typeof this.saved.aiEnabled !== 'boolean') delete this.saved.aiEnabled
+        if (!validAITimeout(this.saved.aiTimeout)) delete this.saved.aiTimeout
+        if (!isScope(this.saved.composeScope)) delete this.saved.composeScope
         if (!validHeaderMode(this.saved.headerMode)) delete this.saved.headerMode
         if (typeof this.saved.headerExpanded !== 'boolean') delete this.saved.headerExpanded
         if (typeof this.saved.showSessionsOnStartup !== 'boolean') delete this.saved.showSessionsOnStartup
@@ -275,11 +290,18 @@ export const usePreferences = defineStore('preferences', {
     async update(port: PreferencesPort, patch: Layer) {
       if (this.readOnly) throw new Error('设置只读，不能保存')
       if (this.saving || this.editing) throw new Error('设置正在编辑或保存，请稍后再试')
-      const value = { ...this.saved, ...patch }
-      const error = settingsError(value)
-      if (error) throw new Error(error)
       this.saving = true
       try {
+        let base = this.saved
+        // 多个桌面进程可以分别切换范围。只在写入单一范围时合并最新数据，避免覆盖其他窗口的编辑。
+        if ('composeScope' in patch && Object.keys(patch).length === 1) {
+          const latest = await port.load()
+          if (latest.readOnly || latest.notice) throw new Error(latest.notice || '设置只读，不能保存')
+          base = preserveShortcuts(latest.global ?? {})
+        }
+        const value = { ...base, ...patch }
+        const error = settingsError(value)
+        if (error) throw new Error(error)
         await port.save(value)
         this.saved = value
       } finally { this.saving = false }

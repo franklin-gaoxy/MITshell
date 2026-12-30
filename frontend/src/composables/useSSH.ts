@@ -11,7 +11,7 @@ type PropertyEditor = { index: number; profile: Profile; mode: 'current' | 'defa
 type Panel = { multiple?: boolean; editor?: PropertyEditor; anchor: string; fresh: boolean; initial?: Profile; reconnect: boolean; prompt?: { method: Secret['method']; secret?: Secret; keyFile?: string } }
 
 export function useSSH(host: ReturnType<typeof createHost>, terms: Map<string, Terminal>,
-  activate: (id: string) => void, notice: (err: unknown) => void) {
+  activate: (id: string) => void, notice: (err: unknown) => void, output?: (id: string, data: Uint8Array) => void) {
   const ws = useWorkspace()
   const prefs = usePreferences()
   const port = host.ssh
@@ -223,6 +223,7 @@ export function useSSH(host: ReturnType<typeof createHost>, terms: Map<string, T
         const data = await port.ReadSSH(id)
         if (!data || !ws.session(id)?.connected || terms.get(id) !== term) break
         const bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0))
+        output?.(id, bytes)
         await new Promise<void>(done => term.write(bytes, done))
       }
     } catch { notice(new Error('SSH 输出流中断')) }

@@ -17,18 +17,21 @@ import (
 
 	"mitshell/contracts"
 	"mitshell/internal/prefs"
+	"mitshell/internal/secrets"
 )
 
 // Desktop uses the same revisioned store as the GUI. Remote grants are never
 // part of the writable settings document.
 type Desktop struct {
 	Settings, Policy string
+	Secrets          *secrets.Store
+	Control          bool
 	Write            bool
 	Confirm          func(string) bool
 }
 
 func NewDesktop(d Desktop, hosts string) *Service {
-	return &Service{desktop: &d, hosts: hosts, sessions: make(map[string]*connection)}
+	return &Service{owner: token(), desktop: &d, hosts: hosts, sessions: make(map[string]*connection)}
 }
 
 type catalog struct {
@@ -41,6 +44,7 @@ type catalog struct {
 	policyOK bool
 }
 
+func credentialName(p map[string]any) string { return p["group"].(string) + "/" + p["name"].(string) }
 func profileID(p map[string]any) string {
 	raw, _ := json.Marshal([]any{p["group"], p["name"], p["host"], p["port"], p["user"]})
 	h := sha256.Sum256(raw)
@@ -84,6 +88,10 @@ func (c *catalog) target(id string) (profile, bool) {
 		}
 		rule.Host = p["host"].(string)
 		rule.Username = p["user"].(string)
+		if rule.AuthMode == "saved" {
+			rule.Credential = credentialName(p)
+			rule.ManagedID, _ = p["keyId"].(string)
+		}
 		rule.Port = int(p["port"].(float64))
 		return rule, true
 	}
@@ -140,7 +148,7 @@ func validHeight(p map[string]any) bool {
 }
 func validProfile(p map[string]any) bool {
 	fields := maps.Clone(p)
-	// GUI 密钥引用不参与 MCP 认证，也不允许通过工具指定。
+	// 托管密钥引用只在本机解析，不允许通过工具指定。
 	if v, ok := fields["keyId"]; ok {
 		id, ok := v.(string)
 		if _, err := hex.DecodeString(id); !ok || len(id) != 64 || err != nil {
@@ -269,6 +277,7 @@ func (d *Desktop) manage(ctx context.Context, c *catalog, tool string, a Args) r
 		return failure("INVALID_INPUT")
 	}
 	stamp := float64(time.Now().UnixMilli())
+	var changes []secrets.KeyChange
 	var changed map[string]any
 	var before map[string]any
 	if index >= 0 {
@@ -298,12 +307,19 @@ func (d *Desktop) manage(ctx context.Context, c *catalog, tool string, a Args) r
 			delete(changed, "keyId")
 			c.items = append(c.items, changed)
 		} else {
+			if before["host"] != changed["host"] || before["user"] != changed["user"] || before["port"] != changed["port"] {
+				delete(changed, "keyId")
+				changes = append(changes, secrets.KeyChange{From: credentialName(before)})
+			} else if credentialName(before) != credentialName(changed) {
+				changes = append(changes, secrets.KeyChange{From: credentialName(before), To: credentialName(changed)})
+			}
 			c.items[index] = changed
 		}
 	case "mitshell_delete_profile":
 		if index < 0 || !a.Confirm {
 			return failure("INVALID_INPUT")
 		}
+		changes = append(changes, secrets.KeyChange{From: credentialName(before)})
 		c.items = slices.Delete(c.items, index, index+1)
 		r["deleted"] = true
 	case "mitshell_rename_group":
@@ -313,7 +329,9 @@ func (d *Desktop) manage(ctx context.Context, c *catalog, tool string, a Args) r
 		count := 0
 		for _, p := range c.items {
 			if p["group"] == *a.Group {
+				old := credentialName(p)
 				p["group"] = a.ToGroup
+				changes = append(changes, secrets.KeyChange{From: old, To: credentialName(p)})
 				p["modifiedAt"] = stamp
 				count++
 			}
@@ -351,7 +369,14 @@ func (d *Desktop) manage(ctx context.Context, c *catalog, tool string, a Args) r
 	if ctx.Err() != nil {
 		return failure("DENIED")
 	}
-	saved, err := c.store.Save(c.global)
+	var saved prefs.File
+	save := func() error { var err error; saved, err = c.store.Save(c.global); return err }
+	var err error
+	if len(changes) > 0 && d.Secrets != nil {
+		err = d.Secrets.UpdateCatalog(changes, save)
+	} else {
+		err = save()
+	}
 	if err != nil {
 		return failure("REVISION_CONFLICT")
 	}

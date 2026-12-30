@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import type { DirectoryPort } from '../../adapters/host'
 import { actionTable, actions, type Action } from '../../core/actions'
 import { chordConflicts, conflictingActions, defaultChord, formatChord, menuKeys, parseChord } from '../../core/keys'
+import { prompts, promptSections, promptKeys, type Prompt } from '../../core/prompts'
 import { fonts, terminalThemes } from '../../core/display'
 import DisplayPreview from '../terminal/DisplayPreview.vue'
 import { defaults, headerModes, rightClickModes, settingsError, usePreferences } from '../../core/settings'
@@ -16,8 +17,8 @@ const editable = actionTable.filter(def => def.bindings.length)
 function toggleShared(e: Event) {
   if (prefs.draft) prefs.draft.sharedDraft = (e.target as HTMLInputElement).checked
 }
-const pages = ['终端', '键盘和鼠标', '快捷键', '数据目录']
-const props = defineProps<{ initialPage: number; directory: DirectoryPort }>()
+const pages = ['终端', '键盘和鼠标', '快捷键', '数据目录', '提示框', 'AI 与自动化']
+const props = defineProps<{ initialPage: number; directory: DirectoryPort; audit?: string[] }>()
 const page = ref(props.initialPage)
 const recording = ref<Action | null>(null)
 const keyError = ref('')
@@ -76,9 +77,11 @@ function setClear(e: Event) {
 function setCopyOnSelect(e: Event) {
   if (prefs.draft !== null) prefs.draft.copyOnSelect = (e.target as HTMLInputElement).checked
 }
-// 在设置副本中恢复或关闭多行粘贴提示。
-function setPasteConfirmation(e: Event) {
-  if (prefs.draft) prefs.draft.confirmMultilinePaste = (e.target as HTMLInputElement).checked
+function setPrompt(key: Prompt, event: Event) {
+  if (prefs.draft) prefs.draft[key] = (event.target as HTMLInputElement).checked
+}
+function restorePrompts() {
+  if (prefs.draft) for (const key of promptKeys) prefs.draft[key] = true
 }
 // 切换右键行为。
 function setRightClick(e: Event) {
@@ -231,8 +234,6 @@ function listKey(e: KeyboardEvent, index: number) {
             <legend>复制与粘贴</legend>
             <label class="row"><input type="checkbox" :checked="prefs.preview.copyOnSelect" @change="setCopyOnSelect">
               选中终端文字后自动复制</label>
-            <label class="row"><input type="checkbox" :checked="prefs.preview.confirmMultilinePaste" @change="setPasteConfirmation">
-              向终端粘贴多行内容时确认发送</label>
             <label class="row">
               <span class="label">右键按钮</span>
               <select :value="prefs.preview.rightClick" @change="setRightClick">
@@ -248,6 +249,36 @@ function listKey(e: KeyboardEvent, index: number) {
               <button @click.prevent="resetSeparator">重置</button>
             </label>
           </fieldset>
+        </template>
+        <template v-else-if="page === 5 && prefs.draft">
+          <fieldset>
+            <legend>本机 MCP 接入</legend>
+            <label class="row"><input type="checkbox" v-model="prefs.draft.aiEnabled">允许 MCP 查看窗口列表和请求打开会话</label>
+            <p>开启后，使用右下角的「AI 共享」为当前终端单独授权。新连接默认不共享。</p>
+            <label class="row">共享命令默认超时
+              <input type="number" aria-label="共享命令默认超时" min="1" max="300"
+                :value="prefs.draft.aiTimeout ?? 30" @input="prefs.draft.aiTimeout = ($event.target as HTMLInputElement).valueAsNumber"> 秒
+            </label>
+            <small>持续运行的任务除外。关闭接入会撤销本窗口的共享。</small>
+          </fieldset>
+          <fieldset>
+            <legend>本窗口最近操作</legend>
+            <small>仅在内存中保留最近 50 条，不记录命令和输出。</small>
+            <p v-if="!audit?.length">暂无操作</p>
+            <p v-for="(entry, i) in audit" :key="i">{{ entry }}</p>
+          </fieldset>
+        </template>
+        <template v-else-if="page === 4">
+          <fieldset v-for="section in promptSections" :key="section.title" class="prompt-options">
+            <legend>{{ section.title }}</legend>
+            <label v-for="key in section.keys" :key="key" class="row">
+              <input type="checkbox" :checked="prefs.draft?.[key] !== false" @change="setPrompt(key, $event)">
+              {{ prompts[key] }}
+            </label>
+          </fieldset>
+          <div class="row"><button @click="restorePrompts">开启所有提示</button>
+            <small>取消勾选后直接操作，删除前请留意所选项目。</small>
+          </div>
         </template>
         <fieldset v-else-if="page === 3" class="data-directory">
           <legend>用户数据目录</legend>
@@ -299,6 +330,7 @@ function listKey(e: KeyboardEvent, index: number) {
 </template>
 
 <style scoped>
+.settings-page .prompt-options .row { min-height: 24px; margin-block: 2px; height: auto }
 .directory-mode { display: flex; align-items: center; gap: 6px; margin-top: 12px }
 .data-directory input[readonly] { width: 100%; min-width: 0; user-select: text }
 .data-directory p { margin: 10px 0 5px; line-height: 1.6 }

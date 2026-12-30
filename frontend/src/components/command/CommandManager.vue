@@ -42,7 +42,7 @@ function shiftGroup(offset: number) {
   move(groups.value, gi.value, gi.value + offset)
   gi.value += offset
 }
-// 新按钮默认不会向终端发送。
+// 新按钮默认直接发送，已有按钮沿用各自的动作。
 function addItem() {
   ci.value = current.value.items.push(newCommand()) - 1
   recordingError.value = ''
@@ -117,7 +117,7 @@ function record(e: KeyboardEvent) {
           <label class="command-row">所属组<select aria-label="所属组" :value="gi" @change="transfer">
             <option v-for="(g, i) in groups" :key="i" :value="i">{{ g.name }}</option>
           </select></label>
-          <label class="command-row">动作<select v-model="item.mode" aria-label="命令动作">
+          <label class="command-row">点击时<select v-model="item.mode" aria-label="命令动作">
             <option v-for="(name, mode) in modes" :key="mode" :value="mode">{{ name }}</option>
           </select></label>
           <div class="command-row">快捷键<input aria-label="命令快捷键" type="text" readonly :value="item.shortcut"
