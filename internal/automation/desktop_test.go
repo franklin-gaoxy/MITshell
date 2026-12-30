@@ -65,7 +65,7 @@ func desktopClient(t *testing.T, d Desktop, hosts string) func(string, result) r
 	list, err := cs.ListTools(ctx, nil)
 	expected := 16
 	if d.Control {
-		expected = 24
+		expected = 25
 	}
 	if err != nil || len(list.Tools) != expected {
 		t.Fatal("desktop discovery", err)

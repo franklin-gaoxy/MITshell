@@ -11,7 +11,9 @@ import (
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 	"mitshell/internal/compose"
+	"mitshell/internal/prefs"
 	"mitshell/internal/session"
+	"path/filepath"
 )
 
 type desktopControl struct{ pending sync.Map }
@@ -55,4 +57,16 @@ func (p peerInput) Send(in session.Input) (session.Receipt, error) {
 		return session.Receipt{}, errors.New("目标窗口未确认接管，本次输入未发送")
 	}
 	return p.bridge.transport.Send(in)
+}
+
+func (b *Bridge) AIState() (prefs.AIState, error) {
+	return prefs.ReadAIState(filepath.Join(b.location.Root, "settings.json"))
+}
+func (b *Bridge) RecentAI() ([]prefs.AIEvent, error) { return prefs.RecentAI(b.location.Root) }
+func (b *Bridge) RecordAI(owner, terminal, action, result string) error {
+	switch action {
+	case "share", "revoke", "takeover", "human", "task", "permissions":
+		return prefs.Audit(b.location.Root, owner, terminal, action, result)
+	}
+	return errors.New("操作代号无效")
 }

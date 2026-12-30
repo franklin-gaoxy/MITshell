@@ -1,3 +1,4 @@
+import type { AIState, AIEvent } from '../core/aiPolicy'
 import type { Transport, Input, Receipt } from '../core/send'
 import type { PreferencesPort } from '../core/settings'
 import type { SSHPort } from '../core/ssh'
@@ -21,6 +22,9 @@ export interface DirectoryPort {
   SavePreferencesAt(global: Record<string, unknown>, dest: string, reuse: boolean): Promise<void>
 }
 export type Bridge = FilePort & KeyPort & DirectoryPort & SSHPort & LogPort & SecretPort & {
+  AIState(): Promise<AIState>
+  RecentAI(): Promise<AIEvent[]>
+  RecordAI(owner: string, terminal: string, action: string, result: string): Promise<void>
   AIReply(id: string, response: Record<string, unknown>): Promise<void>
   ComposePeers(): Promise<{ id: string; label: string }[]>
   Send(input: Input): Promise<Receipt>
@@ -71,6 +75,9 @@ export function createHost() {
       const cancel = runtime?.EventsOn('ai-expired', expired)
       return () => { stop?.(); cancel?.() }
     },
+    aiState: () => bridge.AIState(),
+    recentAI: () => bridge.RecentAI(),
+    recordAI: (owner: string, id: string, action: string, result: string) => bridge.RecordAI(owner, id, action, result),
     replyAI: (id: string, response: Record<string, unknown>) => bridge.AIReply(id, response),
     composePeers: () => bridge.ComposePeers(),
     files: bridge as FilePort,

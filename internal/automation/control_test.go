@@ -11,7 +11,9 @@ import (
 	"testing"
 
 	"golang.org/x/crypto/ssh"
+	"mitshell/internal/prefs"
 	"mitshell/internal/secrets"
+	"strings"
 )
 
 type fixtureProtector struct{}
@@ -26,6 +28,10 @@ func TestControlTools(t *testing.T) {
 	args := result{"terminalId": "ssh-" + token(), "windowId": "1-" + token(), "requestId": "r1", "command": "example", "continuous": true, "timeoutMs": 100}
 	expect(t, call("terminal_exec", args), "code", "INVALID_INPUT")
 	expect(t, call("terminal_open", result{"windowId": "1-" + token(), "profileId": token() + token(), "requestId": "r2"}), "code", "NOT_FOUND")
+	// 共享游标是数字，独立 SSH 游标是字符串。数字必须通过验证并进入窗口路由。
+	if r := call("terminal_read", result{"windowId": "0-" + token(), "terminalId": "ssh-" + token(), "cursor": 1}); r["code"] == "INVALID_INPUT" {
+		t.Fatal("numeric cursor rejected")
+	}
 	d.Control = false
 	expect(t, NewDesktop(d, "").control(t.Context(), "mitshell_list_windows", nil), "code", "DENIED")
 }
@@ -101,4 +107,57 @@ func TestSavedLoginAndCredentialChanges(t *testing.T) {
 	}
 	expect(t, call("delete_profile", result{"revision": 3, "profileId": updated["profileId"], "confirm": true}), "ok", true)
 	check("g/renamed", false)
+}
+
+func TestDesktopRightsAndAudit(t *testing.T) {
+	dir := t.TempDir()
+	d := Desktop{Control: true, Write: true, Settings: filepath.Join(dir, "settings.json"), Policy: filepath.Join(dir, "policy.json")}
+	call := desktopClient(t, d, "")
+	p := result{"group": "", "name": "private-alias", "host": "server.invalid", "user": "demo", "port": 22}
+	created := call("create_profile", result{"revision": 0, "profile": p})
+	expect(t, created, "ok", true)
+	id := created["profileId"].(string)
+	raw, _ := json.Marshal(result{"profiles": []result{{"profileId": id, "authMode": "saved", "allowedCommands": []string{"private-command"}}}})
+	if err := os.WriteFile(d.Policy, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	store := prefs.NewDirectoryStore(d.Settings)
+	global := store.Load().Global
+	policy, _ := prefs.Permissions(global)
+	policy.Catalog = "read"
+	policy.Rules = []prefs.AIRule{{Target: prefs.AITarget{Name: "private-alias", Host: "server.invalid", User: "demo", Port: 22}, Rights: prefs.AIRights{Open: "deny", Share: "off", Independent: true, Saved: false}}}
+	save := func() {
+		global["aiPermissions"] = policy
+		if _, err := store.Save(global); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save()
+	expect(t, call("get_profile", result{"profileId": id}), "authorized", false)
+	expect(t, call("delete_profile", result{"profileId": id, "revision": 2, "confirm": true}), "code", "DENIED")
+	expect(t, call("connect", result{"profileId": id}), "code", "DENIED")
+	expect(t, call("terminal_open", result{"windowId": "1-" + token(), "profileId": id, "requestId": "r"}), "code", "DENIED")
+	policy.Rules[0].Rights.Saved = true
+	policy.Rules[0].Rights.Independent = false
+	save()
+	expect(t, call("get_profile", result{"profileId": id}), "authorized", false)
+	policy.Rules[0].Target.Port = 2222
+	save()
+	expect(t, call("get_profile", result{"profileId": id}), "authorized", true)
+	policy.Catalog = "off"
+	save()
+	for _, tool := range []string{"list_profiles", "list_sessions", "get_settings"} {
+		expect(t, call(tool, result{}), "code", "DENIED")
+	}
+	expect(t, call("update_settings", result{"revision": 5, "patch": result{"aiPermissions": result{}}}), "code", "INVALID_INPUT")
+	events, e := prefs.RecentAI(dir)
+	if e != nil || len(events) < 10 || events[0].Caller == "" || events[0].Result != "INVALID_INPUT" {
+		t.Fatalf("audit events %d: %v", len(events), e)
+	}
+	raw, _ = json.Marshal(events)
+	for _, s := range []string{"private-alias", "server.invalid", "private-command", id} {
+		if strings.Contains(string(raw), s) {
+			t.Fatal("sensitive data in audit")
+		}
+	}
 }

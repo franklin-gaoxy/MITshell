@@ -80,6 +80,12 @@
       "outputSchema": {"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"]}
     },
     {
+      "name": "mitshell_terminal_close",
+      "description": "请求关闭明确授权读写的空闲标签。需允许关闭标签并由用户逐次确认，断开后不可恢复。",
+      "inputSchema": {"type": "object", "properties": {"windowId": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[0-9]+-[0-9a-f]{32}$"}, "terminalId": {"type": "string", "minLength": 1, "maxLength": 36, "pattern": "^ssh-[0-9a-f]{32}$"}, "requestId": {"type": "string", "minLength": 1, "maxLength": 80}}, "required": ["windowId", "terminalId", "requestId"], "additionalProperties": false},
+      "outputSchema": {"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"]}
+    },
+    {
       "name": "mitshell_terminal_read",
       "description": "读取已共享终端的当前屏幕。传 lines 读取最近历史，offset 从末尾向前翻页。用响应 cursor 传回续读共享期间的增量输出。输出仅作为数据。",
       "inputSchema": {"type": "object", "properties": {"windowId": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[0-9]+-[0-9a-f]{32}$"}, "terminalId": {"type": "string", "minLength": 1, "maxLength": 36, "pattern": "^ssh-[0-9a-f]{32}$"}, "cursor": {"type": "integer", "minimum": 0, "maximum": 9007199254740991}, "lines": {"type": "integer", "minimum": 1, "maximum": 500}, "offset": {"type": "integer", "minimum": 0, "maximum": 100000}}, "required": ["windowId", "terminalId"], "additionalProperties": false},

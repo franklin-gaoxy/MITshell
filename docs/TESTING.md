@@ -5,7 +5,8 @@
 ## P8 MCP 共享终端
 
 - `.\check.cmd Build` 覆盖 [凭据与策略](../internal/automation/control_test.go)、[管道身份和断开](../internal/compose/control_windows_test.go)、[命令边界与超时](../frontend/tests/aiTerminal.test.ts) 及 [桌面授权与接管](../frontend/tests/toolbar.test.ts)。使用临时测试目录与本地回环 SSH。
-- `-desktop -control` 应发现 24 项工具。用模拟桥接验证请求打开、人工批准、未共享拒读、只读拒写、任务去重、持续增量、停止、超时、接管、仅填入、人工暂停与断开失效。无 `-control` 时仍是 16 项。
+- `-desktop -control` 应发现 25 项工具。用模拟桥接验证请求打开、人工批准、未共享拒读、只读拒写、任务去重、持续增量、停止、超时、接管、仅填入、人工暂停、数字游标续读、撤权、关闭标签拒绝及确认与断开失效。无 `-control` 时仍是 16 项。
+- [权限和审计测试](../internal/prefs/ai_test.go) 覆盖不允许全局免确认打开、磁盘状态读取失败、日志轮转和数量限制。另验证按端点匹配、仅允许收窄授权、取消设置、禁止自授权、审计不含凭据与原始正文。撤销后用原 ID 重新请求读写应失败。
 - 真实双窗口验收时使用同目录的新 EXE。在获准的测试终端执行 `pwd` 并切换标签，核对输出、任务归属与接管。关闭原标签或重连后重用旧 ID 应失败。仅在明确授权的环境联调。
 
 ## 0.0.2 桌面 MCP

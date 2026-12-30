@@ -2,6 +2,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, shallowRef, watch } fro
 import type { Terminal } from '@xterm/xterm'
 import type { createHost } from '../adapters/host'
 import { fail, SharedTask, snapshot, Output, type AIReply, type AIRequest, type Access, type Write } from '../core/aiTerminal'
+import { rights, permissions, disabled, type AIState, type Target } from '../core/aiPolicy'
 import { useWorkspace } from '../core/workspace'
 import { usePreferences } from '../core/settings'
 import { endpoint, profileError, type Profile } from '../core/ssh'
@@ -11,17 +12,42 @@ type Stream = {
   decoder: TextDecoder; live: Output; access: Access; owner?: string
   inserting?: boolean; active?: SharedTask; tasks: Map<string, SharedTask>; heartbeat: number
 }
-type Approval = { request: string; profile: Profile; finish: (allow: boolean) => void }
+type Approval = { request: string; profile: Profile; closing: boolean; finish: (allow: boolean) => void }
 type RequestCache = { signature: string; result: Promise<AIReply> }
 
 function isWritable(stream: Stream) { return stream.access === 'write' }
 
 export function useAI(host: ReturnType<typeof createHost>, terms: Map<string, Terminal>,
   busy: () => boolean, open: (profile: Profile) => void,
-  send: (intent: Intent) => Promise<boolean>, notice: (error: Error) => void) {
+  send: (intent: Intent) => Promise<boolean>, notice: (error: Error) => void, closeTab: (id: string) => Promise<void>) {
   const ws = useWorkspace()
   const prefs = usePreferences()
-  const enabled = computed(() => prefs.saved.aiEnabled === true)
+  const remote = shallowRef<AIState>()
+  const enabled = computed(() => remote.value?.enabled ?? prefs.saved.aiEnabled === true)
+  const policy = computed(() => remote.value?.permissions ?? permissions(prefs.saved.aiPermissions))
+  const allowed = (profile: Target) => rights(policy.value, profile)
+  let sequence = 0
+  // 不覆盖其他窗口正在编辑的偏好，读取失败时关闭共享。
+  let refreshing: Promise<void> | undefined
+  function syncPolicy() {
+    if (!refreshing) refreshing = reloadPolicy().finally(() => { refreshing = undefined })
+    return refreshing
+  }
+  async function reloadPolicy() {
+    if (!host.aiState || closing) return
+    const n = ++sequence
+    try {
+      const value = await host.aiState()
+      if (n === sequence) remote.value = value
+    } catch {
+      if (n === sequence) remote.value = { enabled: false, permissions: disabled }
+    }
+  }
+  function record(action: string, result: string, id = '', owner = '') {
+    void host.recordAI?.(owner, id, action, result).catch(() => {
+      audit.value = ['操作记录写入失败', ...audit.value].slice(0, 50)
+    })
+  }
   const streams = new Map<string, Stream>()
   const manual = new Set<string>()
   const requests = new Map<string, RequestCache>()
@@ -43,6 +69,7 @@ export function useAI(host: ReturnType<typeof createHost>, terms: Map<string, Te
     const task = stream.active
     if (task && !task.active) {
       log('任务 ' + task.status, id)
+      record('task', [task.status, task.reason].filter(Boolean).join('_'), id, task.owner)
       if (task.status === 'unknown') manual.add(id)
       stream.active = undefined
       if (stream.access === 'off') {
@@ -62,12 +89,17 @@ export function useAI(host: ReturnType<typeof createHost>, terms: Map<string, Te
     stream?.active?.unknown('revoked')
     const s = ws.session(id)
     if (s) s.ai = undefined
-    if (stream) log('结束共享', id)
+    if (stream) { log('结束共享', id); record('revoke', 'off', id) }
   }
 
   function share(id: string, access: Access) {
     const s = ws.session(id)
     if (!s?.connected || !enabled.value || streams.get(id)?.active) return
+    const cap = allowed(s.profile).share
+    if (access !== 'off' && (cap === 'off' || (cap === 'read' && access === 'write'))) {
+      notice(new Error('此会话的 AI 权限已限制，请在设置中查看'))
+      return
+    }
     if (access === 'write' && (composing.has(id) || terms.get(id)?.buffer.active.type === 'alternate')) {
       notice(new Error('请先结束输入或退出全屏终端程序'))
       return
@@ -79,12 +111,14 @@ export function useAI(host: ReturnType<typeof createHost>, terms: Map<string, Te
     const stream: Stream = { access, tasks: new Map(), live: new Output(), decoder: new TextDecoder(), heartbeat: 0 }
     streams.set(id, stream)
     refresh(id, stream)
+    record('share', access, id)
     log(access === 'read' ? '只读共享' : '授权读写', id)
   }
 
   function human(id: string) {
     const stream = streams.get(id)
     if (!stream || (stream.access !== 'write' && !stream.active)) return
+    if (!manual.has(id)) record('human', stream.inserting ? 'inserted' : 'paused', id)
     manual.add(id)
     stream.active?.unknown('human_input')
     refresh(id, stream)
@@ -94,14 +128,15 @@ export function useAI(host: ReturnType<typeof createHost>, terms: Map<string, Te
     else composing.delete(id)
   }
 
-  function takeOver(id: string) {
+  function takeOver(id: string, reason = 'user') {
     const stream = streams.get(id)
     if (!stream) return
+    record('takeover', reason, id)
     const task = stream.active
     if (!task) { revoke(id); return }
     // 先阻止新的请求，再按原任务的边界决定是否能向前台发送中断。
     stream.access = 'off'
-    void task.stop('human')
+    void task.stop(reason === 'user' ? 'human' : 'revoked')
   }
 
   function output(id: string, bytes: Uint8Array) {
@@ -112,27 +147,37 @@ export function useAI(host: ReturnType<typeof createHost>, terms: Map<string, Te
     stream.active?.feed(text)
   }
 
+  function approve(request: string, profile: Profile, closing: boolean) {
+    return new Promise<boolean>(resolve => {
+      const timeout = setTimeout(() => finish(false), 60000)
+      function finish(value: boolean) {
+        clearTimeout(timeout)
+        approval.value = undefined
+        resolve(value)
+      }
+      approval.value = { request, profile, closing, finish }
+    })
+  }
+  function mayOpen(p: Profile) {
+    const r = allowed(p)
+    return enabled.value && policy.value.catalog !== 'off' && r.saved && r.open !== 'deny'
+  }
   async function requestOpen(req: AIRequest, request: string) {
     if (busy() || opening || prefs.saving || prefs.readOnly) return fail('BUSY')
     const p = req.args.profile as Profile
     if (!p || profileError(p)) return fail('INVALID_INPUT')
+    if (!mayOpen(p)) return fail('DENIED')
     opening = true
     try {
-      const allow = await new Promise<boolean>(resolve => {
-        const timeout = setTimeout(() => finish(false), 60000)
-        function finish(value: boolean) {
-          clearTimeout(timeout)
-          approval.value = undefined
-          resolve(value)
-        }
-        approval.value = { request, profile: p, finish }
-      })
-      if (!allow || closing || !enabled.value || busy() || prefs.saving) return fail('DENIED')
+      const automatic = allowed(p).open === 'allow'
+      if (!automatic && !await approve(request, p, false)) return fail('DENIED')
+      await syncPolicy()
+      if (closing || !mayOpen(p) || (automatic && allowed(p).open !== 'allow') || busy() || prefs.saving) return fail('DENIED')
       await prefs.load(host.preferences)
       const list = prefs.saved.profiles
       const saved = Array.isArray(list) && list.find(v => !profileError(v) && v.name === p.name &&
         v.group === p.group && endpoint(v) === endpoint(p))
-      if (!saved || prefs.notice || closing || !enabled.value || busy()) return fail('PROFILE_CHANGED')
+      if (!saved || prefs.notice || closing || !mayOpen(p) || (automatic && allowed(p).open !== 'allow') || busy()) return fail('PROFILE_CHANGED')
       open(saved)
       log('请求打开会话', '')
       return { ok: true, status: 'opening', hint: '用 mitshell_list_windows 查看新标签，需在该窗口明确选择共享权限。' }
@@ -141,6 +186,7 @@ export function useAI(host: ReturnType<typeof createHost>, terms: Map<string, Te
 
   async function handle(req: AIRequest, request: string): Promise<AIReply> {
     const { args: a, owner, tool } = req
+    await syncPolicy()
     if (tool === 'mitshell_list_windows') {
       if (!enabled.value) return { ok: true, enabled: false }
       return { ok: true, enabled: true, active: ws.active, panes: [...ws.panes], direction: ws.dir,
@@ -176,12 +222,24 @@ export function useAI(host: ReturnType<typeof createHost>, terms: Map<string, Te
       if (tool === 'mitshell_task_status') return task.info()
       if (tool === 'mitshell_task_cancel') return task.stop('ai')
       const data = await task.read(a.cursor, a.waitMs)
+      await syncPolicy()
       return streams.get(id) === stream && isWritable(stream) ? data : fail('DENIED')
     }
     if (stream.access !== 'write') return fail('READ_ONLY')
     if (stream.owner && stream.owner !== owner) return fail('BUSY')
     if (manual.has(id) || composing.has(id)) return fail('HUMAN_INPUT')
     if (busy() || stream.inserting || stream.active || term.buffer.active.type === 'alternate') return fail('BUSY')
+    if (tool === 'mitshell_terminal_close') {
+      const profile = ws.session(id)!.profile
+      if (!allowed(profile).close) return fail('DENIED')
+      if (!await approve(request, profile, true)) return fail('DENIED')
+      await syncPolicy()
+      if (closing || busy() || !enabled.value || !allowed(profile).close ||
+          streams.get(id) !== stream || !isWritable(stream) || stream.active || stream.inserting ||
+          manual.has(id) || !ws.session(id)?.connected) return fail('DENIED')
+      await closeTab(id)
+      return ws.session(id) ? fail('BUSY') : { ok: true, status: 'closed' }
+    }
     const input = tool === 'mitshell_terminal_input'
     if (!input && tool !== 'mitshell_terminal_exec') return fail('INVALID_INPUT')
     const text = input ? a.text : a.command
@@ -197,8 +255,8 @@ export function useAI(host: ReturnType<typeof createHost>, terms: Map<string, Te
     if (input) {
       stream.inserting = true
       const sent = await write(text, () => !stream.active)
-      stream.inserting = false
       human(id)
+      stream.inserting = false
       log('填入文本，等待接管', id)
       return sent ? { ok: true, status: 'inserted' } : fail('OUTCOME_UNKNOWN')
     }
@@ -236,8 +294,22 @@ export function useAI(host: ReturnType<typeof createHost>, terms: Map<string, Te
   }
   function clear() {
     approval.value?.finish(false)
-    for (const id of streams.keys()) takeOver(id)
+    for (const id of streams.keys()) takeOver(id, 'disabled')
   }
+  watch(() => prefs.saved, (next, prior) => {
+    sequence++
+    remote.value = undefined
+    if (prefs.editing && (next.aiEnabled !== prior.aiEnabled ||
+        JSON.stringify(next.aiPermissions) !== JSON.stringify(prior.aiPermissions))) record('permissions', 'changed')
+  }, { flush: 'sync' })
+  watch(policy, () => {
+    for (const [id, stream] of streams) {
+      const s = ws.session(id)
+      if (!s || stream.access === 'off') continue
+      const cap = allowed(s.profile).share
+      if (cap === 'off' || (cap === 'read' && stream.access === 'write')) takeOver(id, 'policy')
+    }
+  }, { flush: 'sync' })
   watch(enabled, value => { if (!value) clear() }, { flush: 'sync' })
   watch(() => ws.sessions.filter(s => s.connected).map(s => s.id), ids => {
     for (const id of streams.keys()) if (!ids.includes(id)) revoke(id)
@@ -249,6 +321,7 @@ export function useAI(host: ReturnType<typeof createHost>, terms: Map<string, Te
       if (approval.value?.request === request) approval.value.finish(false)
     })
     timer = setInterval(() => {
+      if (streams.size) void syncPolicy()
       for (const stream of streams.values()) {
         if (stream.active && Date.now() - stream.heartbeat > 20000) void stream.active.stop('client_lost')
       }
@@ -261,5 +334,5 @@ export function useAI(host: ReturnType<typeof createHost>, terms: Map<string, Te
     approval.value?.finish(false)
     for (const id of streams.keys()) revoke(id)
   })
-  return reactive({ enabled, approval, share, human, ime, output, takeOver, audit })
+  return reactive({ enabled, allowed, approval, share, human, ime, output, takeOver, audit })
 }

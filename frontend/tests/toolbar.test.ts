@@ -5,6 +5,7 @@ import { createApp, nextTick } from 'vue'
 import App from '../src/App.vue'
 import { useWorkspace } from '../src/core/workspace'
 import { settingsError, usePreferences } from '../src/core/settings'
+import { baseline, blocked, disabled, rights, setRule } from '../src/core/aiPolicy'
 import { newProfile, sessionDefaults } from '../src/core/ssh'
 
 // 使用内存偏好与模拟宿主，不加载桌面绑定或真实终端。
@@ -1192,4 +1193,48 @@ it('桌面 AI 默认关闭，逐标签授权，命令去重，人工接管后不
   expect((await call('task_status', { taskId: reply.taskId })).code).toBe('NOT_SHARED')
   useWorkspace().session(id)!.connected = false
   expect((await call('terminal_read')).code).toBe('SESSION_CLOSED')
+})
+
+it('AI 权限按完整目标匹配，编辑可取消，全部撤销后恢复普通偏好也不会扩大授权', async () => {
+  const prefs = usePreferences()
+  const p = setRule(baseline, first, { ...blocked, open: 'allow', saved: true })
+  expect(rights(p, first).open).toBe('allow')
+  for (const patch of [{ name: 'new' }, { port: 2222 }, { host: 'other.invalid' }, { user: 'other' }, { group: 'other' }]) {
+    expect(rights(p, { ...first, ...patch }).open).toBe('ask')
+  }
+  expect(settingsError({ aiPermissions: { ...p, rules: [...p.rules, ...p.rules] } })).toContain('AI')
+  await prefs.update(host.preferences, { profiles: [first], aiEnabled: true, aiPermissions: p })
+  prefs.open()
+  await nextTick()
+  clickText('.categories', 'AI 与自动化')
+  await nextTick()
+  clickText('.ai-rules', '撤销全部权限')
+  expect(prefs.draft!.aiPermissions).toEqual(disabled)
+  prefs.cancel()
+  expect(prefs.saved.aiPermissions).toEqual(p)
+  await prefs.update(host.preferences, { aiPermissions: disabled })
+  prefs.open()
+  prefs.reset()
+  expect(prefs.draft!.aiPermissions).toEqual(disabled)
+})
+
+it('访问上限收紧会撤销已共享的连接，关闭标签默认被拒绝', async () => {
+  const { id } = await pasteFixture()
+  const prefs = usePreferences()
+  await prefs.update(host.preferences, { aiEnabled: true })
+  await nextTick()
+  const access = root.querySelector('select[aria-label="AI 共享"]') as HTMLSelectElement
+  access.value = 'write'
+  access.dispatchEvent(new Event('change', { bubbles: true }))
+  host.replyAI.mockResolvedValue(undefined)
+  const receive = host.onAI.mock.calls[0][0]
+  const call = async (tool: string) => {
+    await receive('fixture', JSON.stringify({ windowId: 'test', owner: 'one', tool: 'mitshell_' + tool, args: { terminalId: id, requestId: tool } }))
+    return host.replyAI.mock.lastCall![1]
+  }
+  expect((await call('terminal_close')).code).toBe('DENIED')
+  await prefs.update(host.preferences, { aiPermissions: setRule(baseline, first, blocked) })
+  expect((await call('terminal_read')).code).toBe('NOT_SHARED')
+  expect(useWorkspace().session(id)?.connected).toBe(true)
+  expect(access.querySelector('option[value="write"]')?.hasAttribute('disabled')).toBe(true)
 })

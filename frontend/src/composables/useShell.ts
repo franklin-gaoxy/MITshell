@@ -216,7 +216,7 @@ export function useShell() {
     return peerLabels.get(id) ?? ((ws.name(id) || '已关闭') + ' (' + (ws.address(id) || id) + ')')
   }
   const ai = useAI(host, terms, modal, profile => ssh.open(ws.active, profile),
-    async intent => (await dispatch(intent)).ok, notice)
+    async intent => (await dispatch(intent)).ok, notice, async id => { await run('close-tab', id) })
   const dispatch = createDelivery({
     send(input) {
       if (input.source !== 'ai') ai.human(input.sessionId)

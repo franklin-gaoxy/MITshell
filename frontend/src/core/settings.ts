@@ -1,3 +1,4 @@
+import { validPermissions } from './aiPolicy'
 import { isScope, promptKeys, type Prompt, type Scope } from './prompts'
 import { sampleSets, setsError, type HighlightSet } from './highlights'
 import { validFont, validLineHeight, validSize, validTheme, type FontName, type TerminalTheme } from './display'
@@ -116,6 +117,7 @@ function sanitizeKeys(raw: Layer): KeyBindings {
 export function settingsError(layer: unknown): string {
   if (!layer || typeof layer !== 'object') return ''
   const p = layer as Layer
+  if ('aiPermissions' in p && !validPermissions(p.aiPermissions)) return 'AI 权限无效，请在 AI 与自动化中重置权限'
   if ('aiEnabled' in p && typeof p.aiEnabled !== 'boolean') return 'AI 接入需为开关值'
   if ('aiTimeout' in p && !validAITimeout(p.aiTimeout)) return '命令超时需为 1～300 秒的整数'
   if ('composeScope' in p && !isScope(p.composeScope)) return '撰写发送范围无效'
@@ -328,7 +330,7 @@ export const usePreferences = defineStore('preferences', {
     reset() {
       if (this.draft !== null) {
         this.draft = {}
-        for (const key of ['quickGroups', 'profiles', 'sessionFolders', 'sessionDefaults', 'highlightSets', 'customStyle']) if (key in this.saved) this.draft[key] = this.saved[key]
+        for (const key of ['quickGroups', 'profiles', 'sessionFolders', 'sessionDefaults', 'highlightSets', 'customStyle', 'aiPermissions']) if (key in this.saved) this.draft[key] = this.saved[key]
         this.draft = preserveShortcuts(this.draft)
       }
     },

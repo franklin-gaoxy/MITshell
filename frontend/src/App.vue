@@ -69,13 +69,14 @@ const { ai, toggleHeader, fileTarget, keyManager, highlights, highlightError, br
       <AISharing v-if="ai.enabled" :ai="ai" />
     </StatusBar>
     <AISharing v-if="ai.enabled && (ws.fullscreen || !bars.status)" class="ai-floating" :ai="ai" />
-    <DialogFrame v-if="ai.approval" title="AI 请求打开 SSH 会话" @cancel="ai.approval.finish(false)">
-      <div class="message">允许 AI 在本窗口打开「{{ ai.approval.profile.name }}」吗？
+    <DialogFrame v-if="ai.approval" :title="ai.approval.closing ? 'AI 请求关闭 SSH 标签' : 'AI 请求打开 SSH 会话'" @cancel="ai.approval.finish(false)">
+      <div class="message">允许 AI 在本窗口{{ ai.approval.closing ? '关闭' : '打开' }}「{{ ai.approval.profile.name }}」吗？
         <p>{{ ai.approval.profile.user }}@{{ ai.approval.profile.host }}:{{ ai.approval.profile.port }}</p>
-        <p>使用该会话已保存的登录方式。登录后仍需单独授权 AI 读取或操作终端。</p>
+        <p v-if="ai.approval.closing">关闭标签将断开 SSH 连接，可能中断仍在运行的程序。</p>
+        <p v-else>使用该会话已保存的登录方式。登录后仍需单独授权 AI 读取或操作终端。</p>
       </div>
       <footer>
-        <button @click="ai.approval.finish(true)">打开会话</button>
+        <button @click="ai.approval.finish(true)">{{ ai.approval.closing ? '关闭标签' : '打开会话' }}</button>
         <button autofocus class="primary" @click="ai.approval.finish(false)">取消</button>
       </footer>
     </DialogFrame>
@@ -114,7 +115,7 @@ const { ai, toggleHeader, fileTarget, keyManager, highlights, highlightError, br
     <StyleDialog v-if="styleDraft" :initial="styleDraft" :busy="prefs.saving" :error="styleIssue"
       :replacing="!!prefs.customStyle" @cancel="styleDraft = undefined" @apply="applyStyle('custom', $event)" />
     <KeyManager v-if="keyManager" :port="ssh.host.keys" @cancel="keyManager = false" />
-    <SettingsDialog v-if="prefs.editing" :directory="ssh.host.directory" :initial-page="settingsPage" :audit="ai.audit" @save="savePreferences" @notice="inform" />
+    <SettingsDialog v-if="prefs.editing" :directory="ssh.host.directory" :initial-page="settingsPage" :audit="ai.audit" :recent-ai="ssh.host.recentAI" @save="savePreferences" @notice="inform" />
     <AboutDialog v-if="about" @cancel="about = false" />
     <DialogFrame v-if="message" :title="message.title" @cancel="answer(false)">
       <div class="message">{{ message.body }}<pre v-if="message.preview">{{ message.preview }}</pre></div>

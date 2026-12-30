@@ -7,6 +7,8 @@ import { prompts, promptSections, promptKeys, type Prompt } from '../../core/pro
 import { fonts, terminalThemes } from '../../core/display'
 import DisplayPreview from '../terminal/DisplayPreview.vue'
 import { defaults, headerModes, rightClickModes, settingsError, usePreferences } from '../../core/settings'
+import AIPermissions from './AIPermissions.vue'
+import type { AIEvent } from '../../core/aiPolicy'
 import DialogFrame from '../common/DialogFrame.vue'
 
 const emit = defineEmits<{ save: [dest?: string, reuse?: boolean]; notice: [body: string] }>()
@@ -18,7 +20,7 @@ function toggleShared(e: Event) {
   if (prefs.draft) prefs.draft.sharedDraft = (e.target as HTMLInputElement).checked
 }
 const pages = ['终端', '键盘和鼠标', '快捷键', '数据目录', '提示框', 'AI 与自动化']
-const props = defineProps<{ initialPage: number; directory: DirectoryPort; audit?: string[] }>()
+const props = defineProps<{ initialPage: number; directory: DirectoryPort; audit?: string[]; recentAI?: () => Promise<AIEvent[]> }>()
 const page = ref(props.initialPage)
 const recording = ref<Action | null>(null)
 const keyError = ref('')
@@ -261,6 +263,7 @@ function listKey(e: KeyboardEvent, index: number) {
             </label>
             <small>持续运行的任务除外。关闭接入会撤销本窗口的共享。</small>
           </fieldset>
+          <AIPermissions :recent="recentAI" />
           <fieldset>
             <legend>本窗口最近操作</legend>
             <small>仅在内存中保留最近 50 条，不记录命令和输出。</small>

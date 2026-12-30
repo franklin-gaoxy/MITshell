@@ -13,6 +13,7 @@ import (
 )
 
 type Args struct {
+	WindowID, TerminalID                             string
 	Profile, Patch                                   map[string]any
 	Group                                            *string
 	Query, ToGroup                                   string
@@ -39,6 +40,7 @@ type connection struct {
 	cancel context.CancelFunc
 }
 type Service struct {
+	watching    bool
 	leases      map[string]uint64
 	owner       string
 	desktop     *Desktop
@@ -106,6 +108,10 @@ func (s *Service) connect(ctx context.Context, p profile, replace string) result
 	life, cancel := context.WithCancel(context.Background())
 	conn := &connection{target: p, client: client, jobs: make(map[string]*job), ctx: life, cancel: cancel}
 	s.sessions[sid] = conn
+	if s.desktop != nil && !s.watching {
+		s.watching = true
+		go s.watchGrants()
+	}
 	go func() {
 		client.Wait()
 		s.mu.Lock()
@@ -155,6 +161,9 @@ func (s *Service) call(ctx context.Context, tool string, a Args) result {
 			s.mu.Unlock()
 			switch tool {
 			case "mitshell_list_sessions":
+				if c.permissions.Catalog == "off" {
+					return failure("DENIED")
+				}
 				return s.listSessions(a)
 			case "mitshell_connect", "mitshell_reconnect":
 				replace := ""
@@ -248,4 +257,38 @@ func (s *Service) call(ctx context.Context, tool string, a Args) result {
 		return j.read(ctx, c.ctx, a.Cursor, time.Duration(wait)*time.Millisecond)
 	}
 	return failure("INVALID_INPUT")
+}
+
+// 即使客户端没有再发请求，后台连接也要在撤权后释放。先固定本轮连接，避免旧快照关闭新连接。
+func (s *Service) watchGrants() {
+	tick := time.NewTicker(3 * time.Second)
+	defer tick.Stop()
+	for range tick.C {
+		s.mu.Lock()
+		if s.closed || len(s.sessions) == 0 {
+			s.watching = false
+			s.mu.Unlock()
+			return
+		}
+		ids := make([]string, 0, len(s.sessions))
+		for id := range s.sessions {
+			ids = append(ids, id)
+		}
+		s.mu.Unlock()
+		c, code := s.desktop.snapshot()
+		s.mu.Lock()
+		for _, id := range ids {
+			conn := s.sessions[id]
+			if conn == nil {
+				continue
+			}
+			if code == "" {
+				if current, ok := c.target(conn.target.ProfileID); ok && reflect.DeepEqual(current, conn.target) {
+					continue
+				}
+			}
+			s.release(id)
+		}
+		s.mu.Unlock()
+	}
 }

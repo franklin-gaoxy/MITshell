@@ -164,7 +164,7 @@ func copyData(src, dst string) error {
 		}
 		top, _, _ := strings.Cut(rel, string(filepath.Separator))
 		switch top {
-		case "Sessions", "Sessions.bak", "Keys", "hostkeys", "logs", "credentials.json", "settings.json", "settings.json.bak", "settings.json.v1.bak", "settings.json.before-sessions.bak", "settings.json.corrupt":
+		case "ai-audit.jsonl", "ai-audit.jsonl.1", "Sessions", "Sessions.bak", "Keys", "hostkeys", "logs", "credentials.json", "settings.json", "settings.json.bak", "settings.json.v1.bak", "settings.json.before-sessions.bak", "settings.json.corrupt":
 		default:
 			if d.IsDir() {
 				return fs.SkipDir

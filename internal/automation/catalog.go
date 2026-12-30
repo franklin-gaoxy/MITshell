@@ -35,13 +35,14 @@ func NewDesktop(d Desktop, hosts string) *Service {
 }
 
 type catalog struct {
-	store    *prefs.Store
-	global   map[string]any
-	items    []map[string]any
-	byID     map[string]map[string]any
-	rules    map[string]profile
-	canWrite bool
-	policyOK bool
+	store       *prefs.Store
+	global      map[string]any
+	items       []map[string]any
+	byID        map[string]map[string]any
+	rules       map[string]profile
+	canWrite    bool
+	policyOK    bool
+	permissions prefs.AIPermissions
 }
 
 func credentialName(p map[string]any) string { return p["group"].(string) + "/" + p["name"].(string) }
@@ -61,7 +62,12 @@ func (d *Desktop) snapshot() (*catalog, string) {
 	if c.global == nil {
 		c.global = map[string]any{}
 	}
-	c.canWrite = d.Write
+	permissions, err := prefs.Permissions(c.global)
+	if err != nil {
+		return nil, "SETTINGS_UNAVAILABLE"
+	}
+	c.permissions = permissions
+	c.canWrite = d.Write && permissions.Catalog == "write"
 	if raw, ok := c.global["profiles"]; ok {
 		rows, ok := raw.([]any)
 		if !ok {
@@ -77,9 +83,18 @@ func (d *Desktop) snapshot() (*catalog, string) {
 		}
 	}
 	c.rules, c.policyOK = readPolicy(d.Policy)
+	for id, p := range c.byID {
+		rights := c.rights(p)
+		if !rights.Independent || (!rights.Saved && c.rules[id].AuthMode == "saved") {
+			delete(c.rules, id)
+		}
+	}
 	return c, ""
 }
 
+func (c *catalog) rights(p map[string]any) prefs.AIRights {
+	return c.permissions.For(prefs.AITarget{Group: p["group"].(string), Name: p["name"].(string), Host: p["host"].(string), User: p["user"].(string), Port: int(p["port"].(float64))})
+}
 func (c *catalog) target(id string) (profile, bool) {
 	if p, exists := c.byID[id]; exists {
 		rule, ok := c.rules[id]
@@ -250,6 +265,9 @@ func (c *catalog) settings() result {
 }
 
 func (d *Desktop) manage(ctx context.Context, c *catalog, tool string, a Args) result {
+	if c.permissions.Catalog == "off" {
+		return failure("DENIED")
+	}
 	rev := c.store.Revision()
 	if a.Revision != nil && *a.Revision != rev {
 		return failure("REVISION_CONFLICT")

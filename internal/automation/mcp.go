@@ -3,7 +3,9 @@ package automation
 import (
 	"context"
 	"encoding/json"
+	"log"
 	"mitshell/internal/compose"
+	"mitshell/internal/prefs"
 	"path/filepath"
 	"time"
 
@@ -30,7 +32,7 @@ func Server(service *Service) *mcp.Server {
 			spec.Tools = append(spec.Tools, tool)
 		}
 	}
-	server := mcp.NewServer(&mcp.Implementation{Name: "mitshell", Version: "0.3.0"}, nil)
+	server := mcp.NewServer(&mcp.Implementation{Name: "mitshell", Version: "0.4.0"}, nil)
 	for _, tool := range spec.Tools {
 		check := validator(tool.InputSchema)
 		out := validator(tool.OutputSchema)
@@ -38,13 +40,16 @@ func Server(service *Service) *mcp.Server {
 			raw := req.Params.Arguments
 			var a Args
 			r := failure("INVALID_INPUT")
-			if len(raw) <= 128*1024 && check(raw) && json.Unmarshal(raw, &a) == nil {
+			if len(raw) <= 128*1024 && check(raw) {
 				if controlTool(tool.Name) {
 					var args map[string]any
 					if json.Unmarshal(raw, &args) == nil {
+						a.WindowID, _ = args["windowId"].(string)
+						a.TerminalID, _ = args["terminalId"].(string)
+						a.ProfileID, _ = args["profileId"].(string)
 						r = service.control(ctx, tool.Name, args)
 					}
-				} else {
+				} else if json.Unmarshal(raw, &a) == nil {
 					r = service.call(ctx, tool.Name, a)
 				}
 			}
@@ -52,6 +57,9 @@ func Server(service *Service) *mcp.Server {
 			if err != nil || !out(body) {
 				r = failure("TRANSPORT_ERROR")
 				body, _ = json.Marshal(r)
+			}
+			if service.desktop != nil {
+				service.record(tool.Name, a, r)
 			}
 			return &mcp.CallToolResult{StructuredContent: r, Content: []mcp.Content{&mcp.TextContent{Text: string(body)}}, IsError: r["ok"] != true}, nil
 		})
@@ -80,7 +88,7 @@ func validator(schema any) func([]byte) bool {
 
 func controlTool(name string) bool {
 	switch name {
-	case "mitshell_list_windows", "mitshell_terminal_open", "mitshell_terminal_read", "mitshell_terminal_exec", "mitshell_terminal_input", "mitshell_task_status", "mitshell_task_read", "mitshell_task_cancel":
+	case "mitshell_list_windows", "mitshell_terminal_open", "mitshell_terminal_close", "mitshell_terminal_read", "mitshell_terminal_exec", "mitshell_terminal_input", "mitshell_task_status", "mitshell_task_read", "mitshell_task_cancel":
 		return true
 	}
 	return false
@@ -108,6 +116,10 @@ func (s *Service) control(ctx context.Context, name string, args map[string]any)
 			return failure("NOT_FOUND")
 		}
 		// 桌面端在人工批准后重新读取保存目标，核实端点再打开。
+		rights := c.rights(p)
+		if c.permissions.Catalog == "off" || !rights.Saved || rights.Open == "deny" {
+			return failure("DENIED")
+		}
 		args["profile"] = c.describe(p)["profile"]
 	case "mitshell_terminal_exec":
 		if args["continuous"] == true && args["timeoutMs"] != nil {
@@ -163,4 +175,30 @@ func (s *Service) monitor(root, window string) {
 			}
 		}
 	}()
+}
+
+func (s *Service) record(action string, a Args, r result) {
+	status, _ := r["code"].(string)
+	if status == "" {
+		status, _ = r["status"].(string)
+	}
+	if status == "" {
+		status = "ok"
+	}
+	target := a.TerminalID
+	if target == "" {
+		target = a.ProfileID
+	}
+	if target == "" {
+		target = a.SessionID
+	}
+	if target == "" {
+		target = a.WindowID
+	}
+	if target == "" {
+		target, _ = r["profileId"].(string)
+	}
+	if err := prefs.Audit(filepath.Dir(s.desktop.Settings), s.owner, target, action, status); err != nil {
+		log.Print("MITshell: 未能写入 AI 操作记录")
+	}
 }

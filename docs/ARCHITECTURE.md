@@ -66,6 +66,8 @@ session.Manager 在每个连接上仅允许一个 Read，最多 32 KiB。xterm �
 
 撰写跨窗口路由由 [internal/compose](../internal/compose/hub.go) 负责。每进程一个本机命名管道，限制当前用户，双方核对进程、Windows 会话、用户与可执行文件路径。活动文件仅补充进程号与临时会话 ID，不写正文。MCP 不能使用撰写通道，来自其他窗口的撰写输入会先通知目标窗口暂停 AI。见[发送协议](PROTOCOL.md)。
 
+`internal/prefs/ai.go` 定义桌面权限，独立 SSH 将其与本机策略取交集。共享终端每次请求通过独立只读快照检查权限，避免改动设置编辑器的版本号。`internal/prefs/audit.go` 只接收动作代号、结果和需要计算指纹的引用，使用跨进程文件锁串行写入。MCP 端记录调用，桌面端补充共享状态、接管和任务结束事件。
+
 共享终端通过独立的 Windows 命名管道工作。`internal/compose/control_windows.go` 检查用户、登录会话及同目录程序，`control_desktop.go` 以一次性请求号将请求交到拥有该终端的 WebView。`useAI.ts` 校验开关、标签权限、客户端、人工输入和连接状态，`useSSH.ts` 将唯一 PTY 读取流同时提供给 xterm 和 `aiTerminal.ts`。后者解析本次命令的随机 OSC 标记，分别缓存终端增量和命令输出。共享执行经原发送队列绑定单个连接 ID，禁止广播和重试。
 
 桌面与 MCP 共用 internal/prefs.OpenLocation 和 NewDirectoryStore。location.go 管目录切换和进程锁，sessions.go 的 Migrate、expand、saveTree 负责 v3 迁移、目录读取、临时目录交换及备份。对外仍提供 profiles 和 sessionFolders 两个内存字段，普通偏好写入不重建未变更的目录。revision 和目录摘要防止覆盖其他窗口或文件系统修改。设置和目录分别替换，断电中断时应先核对 Sessions、Sessions.bak 与设置备份。测试见 internal/prefs/directory_test.go。
