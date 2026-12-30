@@ -3,7 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import type { IBufferCell } from '@xterm/xterm'
 import { displayError, resolveDisplay, spans } from '../src/core/display'
 import { profileError } from '../src/core/ssh'
-import { defaults, resolveSettings, settingsError, themes, usePreferences } from '../src/core/settings'
+import { defaults, extendedAnsi, resolveSettings, settingsError, themes, usePreferences } from '../src/core/settings'
 import { memoryPreferences, examples } from './fixtures'
 import { attach, splitWorkspace } from './fixtures'
 import { resolveKey } from '../src/core/keys'
@@ -59,6 +59,11 @@ it('默认 XTerm，明暗切换保留显式终端配色和会话覆盖', () => {
   expect(resolveDisplay({ theme: 'paper' }, defaults).theme).toBe('paper')
   expect(resolveDisplay({ theme: 'xshell' }, defaults).theme).toBe('xshell')
   expect(Object.keys(themes.xshell)).toHaveLength(21)
+  expect(themes.xshell).toMatchObject({ blue: '#2087ff', brightBlue: '#50beff' })
+  expect(themes.xterm.blue).toBe('#0000ee')
+  expect(extendedAnsi('xshell')?.[33 - 16]).toBe('#50beff')
+  expect(extendedAnsi('xshell')?.[32 - 16]).toBe('#0087d7')
+  expect(extendedAnsi('xterm')).toBeUndefined()
   expect(displayError({ theme: 'white' })).toBe('')
 })
 

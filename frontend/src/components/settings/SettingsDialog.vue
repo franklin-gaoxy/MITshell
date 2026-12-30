@@ -5,7 +5,7 @@ import { actionTable, actions, type Action } from '../../core/actions'
 import { chordConflicts, conflictingActions, defaultChord, formatChord, menuKeys, parseChord } from '../../core/keys'
 import { fonts, terminalThemes } from '../../core/display'
 import DisplayPreview from '../terminal/DisplayPreview.vue'
-import { defaults, rightClickModes, settingsError, usePreferences } from '../../core/settings'
+import { defaults, headerModes, rightClickModes, settingsError, usePreferences } from '../../core/settings'
 import DialogFrame from '../common/DialogFrame.vue'
 
 const emit = defineEmits<{ save: [dest?: string, reuse?: boolean]; notice: [body: string] }>()
@@ -61,7 +61,8 @@ function setNumber(key: 'fontSize' | 'lineHeight', e: Event) {
   if (Number.isNaN(v)) delete prefs.draft[key]
   else prefs.draft[key] = v
 }
-function setChoice(key: 'fontFamily' | 'theme', e: Event) {
+// 下拉选择只更改编辑副本，点确定才应用。
+function setChoice(key: 'fontFamily' | 'theme' | 'headerMode', e: Event) {
   if (!prefs.draft) return
   const value = (e.target as HTMLSelectElement).value
   if (value) prefs.draft[key] = value
@@ -179,6 +180,12 @@ function listKey(e: KeyboardEvent, index: number) {
         <template v-if="page === 0">
           <fieldset>
             <legend>终端显示</legend>
+            <label class="row">
+              <span class="label">菜单栏和地址栏</span>
+              <select aria-label="菜单栏和地址栏" :value="prefs.draft?.headerMode ?? 'remember'" @change="setChoice('headerMode', $event)">
+                <option v-for="(label, mode) in headerModes" :key="mode" :value="mode">{{ label }}</option>
+              </select>
+            </label>
             <label class="row">
               <span class="label">等宽字体</span>
               <select aria-label="等宽字体" :value="prefs.preview.fontFamily" @change="setChoice('fontFamily', $event)">

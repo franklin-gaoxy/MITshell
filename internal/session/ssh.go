@@ -51,6 +51,7 @@ type remote struct {
 	reading   sync.Mutex
 	conn      net.Conn
 	input     io.Writer
+	client    *ssh.Client
 	shell     *ssh.Session
 	output    io.ReadCloser
 	codec     encoding.Encoding
@@ -249,7 +250,7 @@ func (m *Manager) Connect(ctx context.Context, req Request) (Result, error) {
 	var nonce [16]byte
 	rand.Read(nonce[:])
 	id := "ssh-" + hex.EncodeToString(nonce[:])
-	r := &remote{conn: conn, input: input, shell: shell, codec: codec}
+	r := &remote{conn: conn, client: client, input: input, shell: shell, codec: codec}
 	r.output = decodeOutput(rawReader{reader, &r.record}, codec)
 	r.record.fail = func() {
 		if m.OnLogFailure != nil {

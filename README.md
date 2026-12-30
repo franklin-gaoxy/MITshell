@@ -24,6 +24,16 @@
 
 Windows x64 需要 WebView2 运行时。关闭旧版后双击 `build\MITshell-0.0.2-x64.msi`，为当前用户安装，开始菜单打开 MITshell。也可直接运行 `build\MITshell.exe`。默认数据目录为 `%APPDATA%\MITshell`。升级到目录版请使用新编译的 EXE，旧版安装包无法编辑 v3 配置。安装包包含桌面程序与独立 MCP 服务，卸载保留偏好、主机信任记录、已记住的密码和日志。此构建未签名。首次用新版保存设置时保留 v1 原件 `settings.json.v1.bak`，请勿同时运行旧版编辑设置。
 
+菜单栏和地址栏初次使用时收起。点击工具栏最右侧箭头一起展开或收起，重启后沿用上次选择。在「设置 → 终端 → 菜单栏和地址栏」可固定收起或展开。F11 全屏时隐藏右侧滚动条，滚轮仍可回看历史。
+
+## 文件传输
+
+连接后点击工具栏放大镜右侧的「文件上传与下载（SFTP）」，或用「文件 → 文件传输（SFTP）」。窗口从远端登录目录开始，双击浏览目录，或输入绝对路径后按 Enter。「上传文件」和「上传文件夹」分别选择本机文件或整个目录。右键文件或文件夹可下载、移动、重命名（F2）。右键空白处可上传、新建文件夹或刷新。
+
+按住 Ctrl 点选多个文件和文件夹，Shift 连选，Ctrl+A 全选当前目录。右键选区可批量下载、移动或删除。批量下载只需选一次本机目录。删除前请核对会话、路径和清单，确认后永久删除，包含文件夹内全部内容。取消进行中的任务不会撤销已完成的操作。
+
+使用当前 SSH 连接的 SFTP 子系统。下载文件夹时请选择本地父目录。传输保留顶层目录、子目录与空目录，跳过链接和特殊文件，不合并或覆盖同名项。中断时可能留下 `.mitshell-*.part` 临时文件或目录。移动只在同一会话内执行，跨文件系统可能失败。不跟随终端中的目录变化，暂不支持 lrzsz 的 ZMODEM 交互。
+
 ## 会话日志
 
 连接后打开「文件 → 会话日志」，选择可读文本或原始字节，再点「开始记录」。默认关闭，重连后需重新开启。「保存选项」只保存参数。点状态栏「正在记录」可停止。默认每卷 10 MiB，不自动清理。「打开目录」定位日志。日志可能含敏感回显，传给他人前请脱敏。突然退出时保留已写出的 .partial 文件。详见[设置说明](docs/SETTINGS.md)。
@@ -86,6 +96,8 @@ Set-Location -LiteralPath 'D:\code\MITshell'
 | [检查和试用](docs/TESTING.md) | 自动测试命令、覆盖边界、三项手测 |
 
 ## 项目地图
+
+- SFTP 文件传输由 `frontend/src/components/session/FileDialog.vue` 选择目录和目标，`transfer_desktop.go` 打开本地选择器，`internal/session/transfer.go` 的 ListRemote、UploadFile、DownloadFile 处理单文件和列表。目录递归见 `internal/session/folders.go` 的 TransferFolder，远端新建目录、移动与改名见 `internal/session/file_actions.go` 的 ChangeRemote 和 `FileEditDialog.vue`。回归用例见 `internal/session/transfer_test.go`、`internal/session/folders_test.go` 和 `frontend/tests/toolbar.test.ts`。
 
 - frontend/src/core 包含独立的发送、按键、设置和工作区逻辑。adapters 负责宿主差异，App.vue 组装 components 下各区域，composables 连接动作与界面。
 - main.go 为 Windows 桌面入口。internal/session 持有独立于 Wails 的 Go 输入接口与 SSH 会话管理。

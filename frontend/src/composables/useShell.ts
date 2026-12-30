@@ -23,8 +23,15 @@ export function useShell() {
   const ws = useWorkspace()
   const prefs = usePreferences()
   const host = createHost()
+  const fileTarget = ref<Id>()
   const composer = ref<InstanceType<typeof ComposePane>>()
   const bars = reactive({ toolbar: true, address: true, status: true, quick: true, compose: false })
+  // 顶部开关复用全局偏好持久化，固定模式不覆盖原来的记忆值。
+  async function toggleHeader() {
+    if (modal() || prefs.saving || prefs.headerMode !== 'remember') return
+    try { await prefs.update(host.preferences, { headerExpanded: !prefs.headerExpanded }) }
+    catch (e) { notice(e) }
+  }
   const appearance = ref<{ id: Id; draft: Display }>()
   const highlights = shallowRef<{ draft?: Display; id: Id }>()
   const highlightError = ref('')
@@ -104,7 +111,7 @@ export function useShell() {
     /* 填入时显示撰写窗格 */ () => { bars.compose = true }, notice)
   // 所有模态入口都要阻断业务按键和异步抢焦点。
   function modal() {
-    return !!(refreshing.value || highlights.value || keyManager.value || about.value || styleDraft.value || readingStyle.value || logs.target || appearance.value || ssh.panel || ssh.connecting || message.value || prefs.editing || commands.panel || commands.target)
+    return !!(refreshing.value || highlights.value || keyManager.value || about.value || styleDraft.value || readingStyle.value || fileTarget.value || logs.target || appearance.value || ssh.panel || ssh.connecting || message.value || prefs.editing || commands.panel || commands.target)
   }
 
   // 使用实际生效的键位生成提示。
@@ -121,7 +128,7 @@ export function useShell() {
     switch (action) {
       case 'logs': case 'display': case 'find': case 'dup-tab': case 'close-tab':
       case 'compose-pane': case 'fullscreen': case 'history': return !ws.session(id)
-      case 'paste': return !ws.session(id)?.connected
+      case 'files': case 'paste': return !ws.session(id)?.connected
       case 'disconnect': return !ws.session(id)?.connected
       case 'reconnect': return ws.session(id)?.connected !== false || !!ws.session(id)?.pending
       case 'session-properties': return prefs.saving || !ws.session(id) || !!ws.session(id)?.pending
@@ -312,6 +319,7 @@ export function useShell() {
         case 'session-properties': return ssh.properties(id, false, profile)
         case 'default-properties': return ssh.properties(id, true)
         case 'toolbar': case 'address': case 'status': bars[action] = !bars[action]; return
+        case 'files': fileTarget.value = id; return
         case 'logs': return logs.open(id)
         case 'ssh': return ssh.open(id)
         case 'disconnect': return ssh.disconnect(id)
@@ -412,7 +420,7 @@ export function useShell() {
     window.removeEventListener('keydown', keydown, true)
     document.removeEventListener('fullscreenchange', syncScreen)
   })
-  return { keyManager, highlights, highlightError, browseHighlights, saveHighlights, about, stylePicker, styleDraft, styleIssue, loadStyle, applyStyle, logs, appearance, applyDisplay, ssh, ws, prefs, commands, composer, bars, status, activeTerm, locks, settingsPage,
+  return { toggleHeader, fileTarget, keyManager, highlights, highlightError, browseHighlights, saveHighlights, about, stylePicker, styleDraft, styleIssue, loadStyle, applyStyle, logs, appearance, applyDisplay, ssh, ws, prefs, commands, composer, bars, status, activeTerm, locks, settingsPage,
     message, answer, inform, register, sync, activate, notice, send, quick, run, savePreferences,
     controls: { disabled, pressed, hint }, ...menus, context }
 }

@@ -13,6 +13,8 @@ const host = vi.hoisted(() => ({
   directory: { DataDirectory: vi.fn(), PickDataDirectory: vi.fn(), SavePreferencesAt: vi.fn() },
   saveCatalog: vi.fn(), saveBatch: vi.fn(), titleTheme: vi.fn(), onLogFailure: () => vi.fn(),
   transport: { send: vi.fn() },
+  files: { BatchRemote: vi.fn(), ListRemote: vi.fn(), TransferFile: vi.fn(), TransferFolder: vi.fn(), ChangeRemote: vi.fn(), CancelTransfer: vi.fn() },
+  onFileProgress: vi.fn(),
   preferences: { load: vi.fn(), save: vi.fn() },
   secrets: { LoadSecret: vi.fn(), SaveSecret: vi.fn(), DeleteSecret: vi.fn() },
   ssh: { CloseSSH: vi.fn(), ConnectSSH: vi.fn() },
@@ -89,6 +91,233 @@ it('工具栏顺序、禁用提示和连接状态与当前终端同步', async (
   tools[3].click()
   await settle()
   expect(root.querySelector('.ssh-login')?.textContent).toContain('重新连接')
+})
+
+// 模拟文件选择器和远端目录，验证工具栏、目标锁定及路径编辑的保护。
+it('文件传输始终绑定打开窗口时的会话和已浏览的目录', async () => {
+  const files = button('[aria-label="文件上传与下载（SFTP）"]')
+  expect(files.disabled).toBe(true)
+  const ws = useWorkspace()
+  ws.attach('ssh-files', first, '', false)
+  const dir = { name: '资料', directory: true, regular: false, size: 0, modified: 0 }
+  const file = { ...dir, name: '我的文件.zip', directory: false, regular: true, size: 4096 }
+  host.files.ListRemote.mockResolvedValueOnce({ path: '/', entries: [dir] })
+    .mockResolvedValue({ path: '/资料', entries: [file] })
+  host.files.TransferFile.mockResolvedValue(file.name)
+  const unsubscribe = vi.fn()
+  host.onFileProgress.mockReturnValue(unsubscribe)
+  await nextTick()
+  files.click()
+  await settle()
+  expect(host.files.ListRemote).toHaveBeenCalledWith('ssh-files', '')
+  button('.file-list button').dispatchEvent(new MouseEvent('dblclick'))
+  await settle()
+  expect(host.files.ListRemote).toHaveBeenLastCalledWith('ssh-files', '/资料')
+  // 图标与文件名独立排在名称列内，长名称截断时仍能悬停查看原文。
+  const row = button('.file-list button')
+  expect(row.children).toHaveLength(3)
+  expect(row.querySelector('.file-label > svg + .file-name')?.textContent).toBe(file.name)
+  expect(row.title).toBe(file.name)
+  ws.attach('ssh-other', other, 'ssh-files', false)
+  await nextTick()
+  clickText('.file-tools', '上传文件…')
+  await settle()
+  expect(host.files.TransferFile).toHaveBeenLastCalledWith('ssh-files', '/资料', true)
+  expect(root.querySelector('.feedback')?.textContent).toContain('已上传')
+  button('.file-list button').click()
+  await nextTick()
+  clickText('.file-tools', '下载…')
+  await settle()
+  expect(host.files.TransferFile).toHaveBeenLastCalledWith('ssh-files', '/资料/我的文件.zip', false)
+  const path = root.querySelector<HTMLInputElement>('.file-path input')!
+  path.value = '/other'
+  path.dispatchEvent(new Event('input'))
+  await nextTick()
+  expect(button('.file-tools button').disabled).toBe(true)
+  expect(host.transport.send).not.toHaveBeenCalled()
+  clickText('.files footer', '关闭')
+  await nextTick()
+  expect(unsubscribe).toHaveBeenCalledOnce()
+})
+
+// 验证右键改选和目录传输，空白处不遗留上一行的操作。
+it('SFTP 右键可以下载文件夹、上传目录和改名，空白菜单支持新建目录', async () => {
+  const ws = useWorkspace()
+  ws.attach('ssh-folder', first, '', false)
+  const folder = { name: '资料', directory: true, regular: false, size: 0, modified: 0 }
+  const file = { ...folder, name: '项目.txt', regular: true, directory: false }
+  host.files.ListRemote.mockResolvedValue({ path: '/work', entries: [folder, file] })
+  host.files.TransferFolder.mockResolvedValue({ name: '资料', skipped: 1 })
+  host.files.TransferFile.mockResolvedValue(file.name)
+  await nextTick()
+  button('[aria-label="文件上传与下载（SFTP）"]').click()
+  await settle()
+  // 模拟在指定行或列表空白处打开菜单。
+  async function menu(selector: string) {
+    button(selector).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+    await nextTick()
+  }
+  button('.file-list button:last-child').click()
+  await menu('.file-list button')
+  clickText('.files [role=menu]', '下载…')
+  await settle()
+  expect(host.files.TransferFolder).toHaveBeenCalledWith('ssh-folder', '/work/资料', false)
+  expect(root.querySelector('.feedback')?.textContent).toContain('已跳过 1')
+  clickText('.file-tools', '上传文件夹…')
+  await settle()
+  expect(host.files.TransferFolder).toHaveBeenLastCalledWith('ssh-folder', '/work', true)
+  await menu('.file-list button:last-child')
+  clickText('.files [role=menu]', '下载…')
+  await settle()
+  expect(host.files.TransferFile).toHaveBeenCalledWith('ssh-folder', '/work/项目.txt', false)
+  await menu('.file-list button:last-child')
+  clickText('.files [role=menu]', '重命名F2')
+  await nextTick()
+  // 向编辑框提交新名称。
+  async function enterName(value: string) {
+    const input = root.querySelector<HTMLInputElement>('.file-edit input')!
+    input.value = value
+    input.dispatchEvent(new Event('input'))
+    await nextTick()
+    clickText('.file-edit footer', '确定')
+    await settle()
+  }
+  await enterName('说明.txt')
+  expect(host.files.ChangeRemote).toHaveBeenCalledWith('ssh-folder', 'rename', '/work', '项目.txt', '说明.txt')
+  await menu('.file-list')
+  expect(root.querySelector('.files [role=menu]')?.textContent).not.toContain('下载')
+  clickText('.files [role=menu]', '新建文件夹…')
+  await nextTick()
+  await enterName('子目录')
+  expect(host.files.ChangeRemote).toHaveBeenLastCalledWith('ssh-folder', 'mkdir', '/work', '', '子目录')
+})
+
+// 选择移动目标时必须锁住原始名称和原始会话，失败保留对话框。
+it('SFTP 选择移动目标后同名冲突可以取消', async () => {
+  const ws = useWorkspace()
+  ws.attach('ssh-move', first, '', false)
+  const folder = { name: '目录A', directory: true, regular: false, size: 0, modified: 0 }
+  const list = { path: '/', entries: [folder, { ...folder, name: '目录B' }] }
+  host.files.ListRemote.mockResolvedValueOnce(list).mockResolvedValueOnce(list)
+    .mockResolvedValueOnce({ path: '/目录B', entries: [] })
+  host.files.ChangeRemote.mockRejectedValueOnce('远端已存在同名文件夹')
+  await nextTick()
+  button('[aria-label="文件上传与下载（SFTP）"]').click()
+  await settle()
+  button('.file-list button').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }))
+  await nextTick()
+  clickText('.files [role=menu]', '移动到…')
+  await settle()
+  expect(button('.file-edit .primary').disabled).toBe(true)
+  expect(root.querySelector('.destinations')?.textContent).not.toContain('目录A')
+  clickText('.destinations', '目录B')
+  await settle()
+  clickText('.file-edit footer', '移动到此处')
+  await settle()
+  expect(host.files.ChangeRemote).toHaveBeenCalledWith('ssh-move', 'move', '/', '目录A', '/目录B')
+  expect(root.querySelector('.file-edit [role=alert]')?.textContent).toContain('同名')
+  clickText('.file-edit footer', '取消')
+  await nextTick()
+  expect(root.querySelector('.file-list')?.textContent).toContain('目录A')
+  expect(host.transport.send).not.toHaveBeenCalled()
+})
+
+// 在真实窗口组件里验证选区、输入框和右键操作，不接触用户文件。
+it('SFTP 混选文件夹及文件，支持范围、全选、批量下载和移动，删除必须再次确认', async () => {
+  useWorkspace().attach('ssh-batch', first, '', false)
+  const folder = { name: '资料', directory: true, regular: false, size: 0, modified: 0 }
+  const file = { ...folder, name: 'a.txt', directory: false, regular: true }
+  const entries = [folder, { ...folder, name: '目标' }, file, { ...file, name: 'b.txt' }, { ...file, name: '链接', regular: false }]
+  host.files.ListRemote.mockResolvedValue({ path: '/work', entries })
+  host.files.BatchRemote.mockResolvedValue({ done: 2, skipped: 0, errors: [], canceled: false })
+  await nextTick()
+  button('[aria-label="文件上传与下载（SFTP）"]').click()
+  await settle()
+  const rows = [...root.querySelectorAll<HTMLButtonElement>('.file-list button')]
+  // 从选区内打开右键菜单，操作必须针对整组。
+  async function choose(action: string) {
+    rows[0].dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+    await nextTick()
+    clickText('.files [role=menu]', action)
+    await settle()
+  }
+  rows[0].click()
+  rows[2].dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }))
+  await nextTick()
+  const items = [{ name: '资料', directory: true }, { name: 'a.txt', directory: false }]
+  await choose('批量下载…')
+  expect(host.files.BatchRemote).toHaveBeenCalledWith('ssh-batch', { action: 'download', dir: '/work', items })
+  await choose('批量移动到…')
+  expect(root.querySelector('.destinations')?.textContent).not.toContain('资料')
+  host.files.ListRemote.mockResolvedValueOnce({ path: '/work/目标', entries: [] })
+  clickText('.destinations', '目标')
+  await settle()
+  clickText('.file-edit footer', '移动到此处')
+  await settle()
+  expect(host.files.BatchRemote).toHaveBeenLastCalledWith('ssh-batch', { action: 'move', dir: '/work', items, target: '/work/目标' })
+  rows[0].click()
+  rows[2].dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }))
+  await nextTick()
+  expect(root.querySelectorAll('.file-list [aria-pressed=true]')).toHaveLength(3)
+  const key = { bubbles: true, cancelable: true, key: 'a', ctrlKey: true }
+  expect(root.querySelector('.file-path input')!.dispatchEvent(new KeyboardEvent('keydown', key))).toBe(true)
+  expect(rows[2].dispatchEvent(new KeyboardEvent('keydown', key))).toBe(false)
+  await nextTick()
+  expect(root.querySelectorAll('.file-list [aria-pressed=true]')).toHaveLength(4)
+  await choose('批量删除…')
+  expect(root.querySelectorAll('.delete-files li')).toHaveLength(4)
+  clickText('.delete-files footer', '取消')
+  await nextTick()
+  await choose('批量删除…')
+  expect(host.files.BatchRemote).toHaveBeenCalledTimes(2)
+  clickText('.delete-files footer', '确认删除')
+  await settle()
+  expect(host.files.BatchRemote).toHaveBeenCalledTimes(3)
+  expect(host.files.BatchRemote).toHaveBeenLastCalledWith('ssh-batch', { action: 'delete', dir: '/work', confirmed: true,
+    items: [items[0], { name: '目标', directory: true }, items[1], { name: 'b.txt', directory: false }] })
+})
+
+// 默认收起，手动选择持久化；固定策略优先，解除固定后恢复原选择。
+it('菜单栏和地址栏可记忆、固定收起或固定展开', async () => {
+  const prefs = usePreferences()
+  const toggle = button('.header-toggle')
+  expect(root.querySelector('header.folded')).toBeTruthy()
+  toggle.click()
+  await settle()
+  expect(saved.headerExpanded).toBe(true)
+  await prefs.load(host.preferences)
+  expect(root.querySelector('header.folded')).toBeNull()
+  for (const mode of ['closed', 'open', 'remember']) {
+    prefs.open()
+    await nextTick()
+    const select = root.querySelector<HTMLSelectElement>('[aria-label="菜单栏和地址栏"]')!
+    select.value = mode
+    select.dispatchEvent(new Event('change'))
+    await nextTick()
+    clickText('.settings footer', '确定')
+    await settle()
+    expect(saved.headerMode).toBe(mode)
+    expect(toggle.disabled).toBe(mode !== 'remember')
+    expect(toggle.getAttribute('aria-expanded')).toBe(String(mode !== 'closed'))
+  }
+  toggle.click()
+  await settle()
+  expect(saved.headerExpanded).toBe(false)
+})
+
+// SFTP 不可用时明确报告错误，不发起传输，也不切断原终端。
+it('文件传输目录失败时允许重试和关闭', async () => {
+  const ws = useWorkspace()
+  ws.attach('ssh-error', first, '', false)
+  host.files.ListRemote.mockRejectedValueOnce('服务器未启用 SFTP')
+  await nextTick()
+  button('[aria-label="文件上传与下载（SFTP）"]').click()
+  await settle()
+  expect(root.querySelector('.files [role=alert]')?.textContent).toContain('未启用 SFTP')
+  expect(button('.file-tools button').disabled).toBe(true)
+  expect(host.files.TransferFile).not.toHaveBeenCalled()
+  clickText('.files footer', '关闭')
+  expect(ws.session('ssh-error')?.connected).toBe(true)
 })
 
 it('属性箭头可选择分组内的同名会话，不会触发登录', async () => {

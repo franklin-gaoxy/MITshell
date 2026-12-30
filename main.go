@@ -26,6 +26,7 @@ import (
 var ui embed.FS
 
 type Bridge struct {
+	files     transferSlot
 	location  *prefs.Location
 	ctx       context.Context
 	transport *session.Manager

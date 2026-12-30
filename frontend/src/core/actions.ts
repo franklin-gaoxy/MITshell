@@ -4,7 +4,7 @@ export type Focus = 'terminal' | 'composer' | 'field' | 'dialog'
 export type Action = `tab-${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10}` | 'copy' | 'paste' | 'submit' | 'fullscreen' | 'split' | 'settings'
   | 'new-tab' | 'dup-tab' | 'close-tab' | 'split-down' | 'merge' | 'new-window'
   | 'split-right' | 'quick-bar' | 'compose-pane' | 'about' | 'quit'
-  | 'logs' | 'find' | 'display' | 'ssh' | 'disconnect' | 'reconnect' | 'session-properties' | 'default-properties' | 'toolbar' | 'address' | 'status' | 'mouse' | 'keys'
+  | 'files' | 'logs' | 'find' | 'display' | 'ssh' | 'disconnect' | 'reconnect' | 'session-properties' | 'default-properties' | 'toolbar' | 'address' | 'status' | 'mouse' | 'keys'
   | 'style-default' | 'style-light' | 'style-dark' | 'style-xshell' | 'style-custom' | 'style-edit' | 'style-import'
   | 'manage-keys' | 'highlights' | 'manage-commands' | 'history' | 'send-selection' | 'send-to'
 
@@ -68,6 +68,7 @@ export const actionTable: readonly ActionDef[] = [
   { id: 'style-edit', label: '编辑风格…', hint: '', bindings: [] },
   { id: 'style-import', label: '导入风格…', hint: '', bindings: [] },
   { id: 'about', label: '关于 MITshell', hint: '', bindings: [] },
+  { id: 'files', label: '文件传输（SFTP）…', hint: '', bindings: [] },
   { id: 'logs', label: '会话日志…', hint: '', bindings: [] },
   { id: 'display', label: '当前终端显示…', hint: '', bindings: [] },
   { id: 'ssh', label: 'SSH 会话管理器…', hint: '', bindings: [] },

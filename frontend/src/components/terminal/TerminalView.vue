@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Terminal } from '@xterm/xterm'
+import { Terminal, type ITheme } from '@xterm/xterm'
 import { bindTerminalIme } from './terminalIme'
 import { palette, resolveDisplay } from '../../core/display'
 import { useHighlights } from '../../composables/useHighlights'
 import FindBar from './FindBar.vue'
 import Icon from '../common/Icon.vue'
 import { FitAddon } from '@xterm/addon-fit'
-import { themes, usePreferences } from '../../core/settings'
+import { extendedAnsi, themes, usePreferences } from '../../core/settings'
 import { useWorkspace, type Id } from '../../core/workspace'
 import type { Intent } from '../../core/send'
 
@@ -25,7 +25,9 @@ const mount = ref<HTMLElement>()
 const fit = new FitAddon()
 const appearance = computed(/* 会话显示配置 */ () => ws.session(id)?.display)
 const display = computed(/* 继承全局字体与配色 */ () => resolveDisplay(appearance.value, prefs.preview))
-const colors = computed(/* 单个终端的独立配色 */ () => palette(themes[display.value.theme], appearance.value))
+const colors = computed<ITheme>(/* 单个终端的独立配色 */ () => ({
+  ...palette(themes[display.value.theme], appearance.value), extendedAnsi: extendedAnsi(display.value.theme),
+}))
 const highlights = computed(/* 按稳定 ID 查找共享规则 */ () => {
   const group = appearance.value?.highlightId
   return group ? prefs.highlightSets.find(/* 匹配当前集 */ set => set.id === group)?.rules ?? [] : []

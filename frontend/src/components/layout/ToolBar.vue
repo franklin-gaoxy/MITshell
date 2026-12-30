@@ -13,7 +13,7 @@ const emit = defineEmits<{
   show: [title: string, anchor: HTMLElement, items: (Action | null)[], properties?: boolean]
 }>()
 const groups: Action[][] = [
-  ['new-tab', 'ssh'], ['disconnect', 'reconnect'], ['session-properties'], ['find'],
+  ['new-tab', 'ssh'], ['disconnect', 'reconnect'], ['session-properties'], ['find'], ['files'],
   ['dup-tab', 'new-window'], ['settings'],
   ['copy', 'paste'], ['fullscreen'], ['keys', 'mouse', 'compose-pane', 'quick-bar'],
   ['split-right', 'split-down', 'merge'],
@@ -30,6 +30,7 @@ const more: Partial<Record<Action, { title: string; items: (Action | null)[] }>>
 const labels: Partial<Record<Action, string>> = {
   'new-tab': '新建会话', ssh: '打开会话管理器', disconnect: '断开连接',
   reconnect: '连接（重新连接当前会话）', 'session-properties': '当前会话属性', find: '搜索终端文本',
+  files: '文件上传与下载（SFTP）',
 }
 const tip = ref<{ text: string; left: number; top: number }>()
 let timer: number | undefined

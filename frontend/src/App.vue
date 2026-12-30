@@ -6,10 +6,12 @@ import DisplayPreview from './components/terminal/DisplayPreview.vue'
 import DisplayFields from './components/terminal/DisplayFields.vue'
 import { displayError } from './core/display'
 import { useShell } from './composables/useShell'
+import Icon from './components/common/Icon.vue'
 import MenuBar from './components/layout/MenuBar.vue'
 import ToolBar from './components/layout/ToolBar.vue'
 import AddressBar from './components/layout/AddressBar.vue'
 import StatusBar from './components/layout/StatusBar.vue'
+import FileDialog from './components/session/FileDialog.vue'
 import LogDialog from './components/session/LogDialog.vue'
 import KeyManager from './components/session/KeyManager.vue'
 import SSHManager from './components/session/SSHManager.vue'
@@ -25,17 +27,24 @@ import CommandMenu from './components/common/CommandMenu.vue'
 import AboutDialog from './components/common/AboutDialog.vue'
 import DialogFrame from './components/common/DialogFrame.vue'
 
-const { keyManager, highlights, highlightError, browseHighlights, saveHighlights, about, stylePicker, styleDraft, styleIssue, loadStyle, applyStyle, logs, appearance, applyDisplay, ssh, ws, prefs, commands, composer, bars, status, activeTerm, locks, settingsPage, message, answer,
+const { toggleHeader, fileTarget, keyManager, highlights, highlightError, browseHighlights, saveHighlights, about, stylePicker, styleDraft, styleIssue, loadStyle, applyStyle, logs, appearance, applyDisplay, ssh, ws, prefs, commands, composer, bars, status, activeTerm, locks, settingsPage, message, answer,
   inform, register, sync, activate, notice, send, quick, context, run, savePreferences, controls,
   popup, menu, showMenu, tabContext, select } = useShell()
 </script>
 
 <template>
   <main v-if="prefs.ready" :style="styleVars(prefs.activeStyle)" :data-palette="prefs.activeStyle?.base" :data-style="prefs.uiStyle" :class="{ full: ws.fullscreen }">
-    <header v-show="!ws.fullscreen">
+    <header v-show="!ws.fullscreen" :class="{ folded: !prefs.headerExpanded }">
       <MenuBar :open="popup?.toolbar ? undefined : popup?.title" @show="showMenu" />
-      <ToolBar v-show="bars.toolbar" v-bind="controls" :open="popup?.title" @run="run" @show="showMenu" />
-      <AddressBar :address="bars.address" @activate="activate" />
+      <div class="tools-row" :class="{ 'without-tools': !bars.toolbar }">
+        <ToolBar v-show="bars.toolbar" v-bind="controls" :open="popup?.title" @run="run" @show="showMenu" />
+        <button class="header-toggle" :aria-expanded="prefs.headerExpanded"
+          :title="prefs.headerMode !== 'remember' ? '显示方式已固定，可在设置 → 终端中修改' : prefs.headerExpanded ? '收起菜单栏和地址栏' : '展开菜单栏和地址栏'"
+          :aria-label="prefs.headerExpanded ? '收起菜单栏和地址栏' : '展开菜单栏和地址栏'"
+          :disabled="prefs.headerMode !== 'remember' || prefs.saving || prefs.readOnly"
+          @mousedown.prevent @click="toggleHeader"><Icon name="expand" /></button>
+      </div>
+      <AddressBar :address="prefs.headerExpanded && bars.address" @activate="activate" />
     </header>
     <div class="workspace">
       <aside v-show="!ws.fullscreen"><slot name="left" /></aside>
@@ -79,6 +88,8 @@ const { keyManager, highlights, highlightError, browseHighlights, saveHighlights
         <button @click="appearance = undefined">取消</button>
       </footer>
     </DialogFrame>
+    <FileDialog v-if="fileTarget" :id="fileTarget" :address="ws.address(fileTarget)" :port="ssh.host.files"
+      :subscribe="ssh.host.onFileProgress" @close="fileTarget = undefined; activate(ws.active)" />
     <LogDialog v-if="logs.target" :logs="logs" />
     <SSHManager v-if="ssh.panel" :ssh="ssh" @browse="browseHighlights" />
     <HighlightManager v-if="highlights" :error="highlightError"

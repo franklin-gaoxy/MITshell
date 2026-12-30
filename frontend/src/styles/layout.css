@@ -21,6 +21,17 @@ main > *, header > *, .tabbar, .compose > * { box-sizing: border-box; flex: none
 .menubar button[aria-expanded=true], .menubar button:enabled:hover { background: var(--skin-hover, #e0e0e0); border-color: var(--skin-line, #dadada) }
 .strip { padding: 0 var(--gap) }
 header { position: relative }
+.tools-row { display: flex; align-items: center }
+.tools-row .toolbar { flex: 1; min-width: 0 }
+.header-toggle { margin-left: auto; width: var(--button); height: var(--button); flex: none }
+main[data-style=xshell] .tools-row { background: var(--paper) }
+.header-toggle[aria-expanded=true]:not(:enabled:hover, :enabled:active) { background: transparent; border-color: transparent }
+.header-toggle[aria-expanded=true] .icon { transform: rotate(180deg) }
+header:not(.folded) .without-tools { position: absolute; right: 0; top: 0 }
+header:not(.folded):has(.without-tools) .menubar { padding-right: var(--button) }
+/* 收起时仍为 Alt 助记符保留菜单定位，打开的临时菜单不挤压终端。 */
+header.folded .menubar { position: absolute; inset: 0 0 auto; visibility: hidden; background: var(--face); z-index: 5 }
+header.folded .menubar:has(button[aria-expanded=true]) { visibility: visible }
 header::before {
   content: "";
   position: absolute;
@@ -166,7 +177,10 @@ main:has(.compose:focus-within, dialog[open]) .pane, body:has(.dropdown) .pane {
 .term .xterm .xterm-scrollable-element > .scrollbar.vertical > .slider:hover { background-color: var(--skin-edge, #a6a6a6) }
 .term .xterm .xterm-scrollable-element > .scrollbar.vertical > .slider.active { background-color: var(--skin-muted, #777) }
 .full .terminal-pane::after { content: none }
-.full .term .xterm .xterm-scrollable-element > .scrollbar.vertical.invisible { opacity: 0; pointer-events: none }
+/* 全屏隐藏滚动中和悬停中的轨道，保留滚轮和历史。补回 FitAddon 预留的 14px。 */
+.full .term .xterm .xterm-scrollable-element > .scrollbar { display: none !important }
+.full .term .xterm-viewport { scrollbar-width: none }
+.full .terminal-pane.history .term { width: calc(100% + var(--scroll-width)) }
 .full .term .xterm { padding: 0 }
 .full .term .xterm .xterm-scrollable-element { margin-right: 0 }
 .divider, .grip { background: var(--face); touch-action: none; cursor: row-resize }

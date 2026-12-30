@@ -14,6 +14,16 @@ core/delivery.ts → core/send.ts →  Transport.send(Input)  →  Receipt
 
 应用以 Windows 桌面为首个目标。Vue 负责界面，xterm.js 处理终端控制序列，CodeMirror 6 管理文本编辑与撤销栈。终端和编辑器对象由视图管理，不进入可序列化的 Pinia 状态。窗口生命周期由宿主管理。当前 Go 入口仅在 desktop 构建标签下编译。Go 单测可在没有前端产物时执行。
 
+## SFTP 通道
+
+files 动作通过 useShell 锁定当前运行 ID，FileDialog 仅调用 FilePort。桌面 Bridge 的 ListRemote、TransferFile、TransferFolder、ChangeRemote、BatchRemote、CancelTransfer 共用窗口级 transferSlot，原生文件选择器决定本地路径。文件字节不经过 WebView、命令分发、终端编码和日志。进度事件 sftp-progress 只带会话 ID 和字节计数。
+
+internal/session/transfer.go 的 withFiles 在已认证 ssh.Client 上为每次操作打开独立子通道，使用 github.com/pkg/sftp。传输分块核对长度和关闭结果，先写随机 .part，成功后改名。远端使用普通 SFTP Rename，本地 Windows 用 MoveFile，均禁止覆盖。用户取消或断线可能留下临时文件。MCP 未新增文件权限。
+
+useFileSelection 按名称和锚点管理选区。FileDialog 提交当前目录和名称、类型快照，file_batch.go 在同一个 SFTP 通道内检查路径和类型，复用单项下载、目录传输和移动实现。删除要求 confirmed，递归时使用 Lstat，遇到子链接只删链接。按项汇总完成数、失败原因和取消状态，部分完成不自动重试。
+
+folders.go 中 TransferFolder 每次任务只开一个 SFTP 通道，预先枚举相对路径、检查名称并计算字节总数。本机使用 os.Root 限定递归范围，逐个复制普通文件，复用传输缓冲区。目录以随机 .part 名称写入，完成后才改名。file_actions.go 中 ChangeRemote 仅接受 mkdir、rename 和 move，移动目标先规范化，再排除重名、自身或后代目录。
+
 ## 后端替换约定
 
 | 边界 | 当前 | 后续 |

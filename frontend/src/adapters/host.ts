@@ -1,6 +1,7 @@
 import type { Transport, Input, Receipt } from '../core/send'
 import type { PreferencesPort } from '../core/settings'
 import type { SSHPort } from '../core/ssh'
+import type { FilePort, ProgressListener } from '../core/files'
 import type { LogPort } from '../core/logging'
 import type { KeyChange, SecretPort } from '../core/secrets'
 
@@ -19,7 +20,7 @@ export interface DirectoryPort {
   PickDataDirectory(): Promise<string>
   SavePreferencesAt(global: Record<string, unknown>, dest: string, reuse: boolean): Promise<void>
 }
-export type Bridge = KeyPort & DirectoryPort & SSHPort & LogPort & SecretPort & {
+export type Bridge = FilePort & KeyPort & DirectoryPort & SSHPort & LogPort & SecretPort & {
   Send(input: Input): Promise<Receipt>
   Fullscreen(enabled: boolean): Promise<void>
   Quit(): Promise<void>
@@ -40,6 +41,7 @@ export function createHost() {
     WindowSetDarkTheme?(): void
     WindowSetLightTheme?(): void
     WindowSetSystemDefaultTheme?(): void
+    EventsOn(name: 'sftp-progress', fn: ProgressListener): () => void
     EventsOn(name: string, fn: (id: string) => void): () => void
   } }).runtime
   const transport: Transport = {
@@ -61,6 +63,9 @@ export function createHost() {
       else if (base === 'light') runtime?.WindowSetLightTheme?.()
       else runtime?.WindowSetSystemDefaultTheme?.()
     },
+    files: bridge as FilePort,
+    // 文件窗口关闭后解除事件订阅。
+    onFileProgress(fn: ProgressListener) { return runtime?.EventsOn('sftp-progress', fn) },
     logs: bridge as LogPort,
     onLogFailure(fn: (id: string) => void) {
       return runtime?.EventsOn('log-failed', fn)

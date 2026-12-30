@@ -48,7 +48,7 @@ describe('键位弦与用户键位层', () => {
     // 标签类动作没有键位，只由工具栏、菜单和标签栏触发
     expect(actionTable.filter(d => !d.bindings.length).map(d => d.id)).toEqual(['new-tab', 'dup-tab', 'close-tab', 'split-down', 'merge', 'new-window',
       'split-right', 'quick-bar', 'compose-pane', 'style-default', 'style-light', 'style-dark', 'style-xshell', 'style-custom', 'style-edit', 'style-import',
-      'about', 'logs', 'display', 'ssh', 'disconnect', 'reconnect', 'session-properties', 'default-properties', 'toolbar', 'address', 'status', 'mouse', 'keys', 'manage-keys', 'highlights', 'manage-commands', 'history', 'send-selection', 'send-to', 'quit'])
+      'about', 'files', 'logs', 'display', 'ssh', 'disconnect', 'reconnect', 'session-properties', 'default-properties', 'toolbar', 'address', 'status', 'mouse', 'keys', 'manage-keys', 'highlights', 'manage-commands', 'history', 'send-selection', 'send-to', 'quit'])
   })
 })
 

@@ -28,8 +28,13 @@ export const rightClickModes: Readonly<Record<RightClick, string>> = {
 }
 export type Preferences = typeof defaults
 export type ThemeName = Preferences['theme']
+export const headerModes = { remember: '记住上次状态', closed: '固定收起', open: '固定展开' } as const
+// 未指定或旧版偏好默认记忆上次状态，首次收起。
+function validHeaderMode(value: unknown): value is keyof typeof headerModes {
+  return typeof value === 'string' && Object.hasOwn(headerModes, value)
+}
 
-// XTerm 与 Xshell 共用 16 色，光标默认值分别保留。
+// 保留 XTerm 原色。Xshell 单独提高黑底下普通蓝、亮蓝和目录蓝的可读性。
 const xterm = {
     background: '#000000', foreground: '#ffffff', cursor: '#00cd00', cursorAccent: '#000000', selectionBackground: '#264f78',
     black: '#000000', red: '#cd0000', green: '#00cd00', yellow: '#cdcd00', blue: '#0000ee', magenta: '#cd00cd', cyan: '#00cdcd', white: '#e5e5e5',
@@ -41,7 +46,18 @@ export const themes: Readonly<Record<ThemeName, Record<string, string>>> = {
   night: { background: '#000000', foreground: '#ffffff', cursor: '#00dc34', selectionBackground: '#264f78' },
   paper: { background: '#f6f3ea', foreground: '#33352f', cursor: '#1f8f6b', selectionBackground: '#c9dcd2' },
   xterm: { ...xterm, cursor: '#00ff00' },
-  xshell: xterm,
+  xshell: { ...xterm, blue: '#2087ff', brightBlue: '#50beff' },
+}
+
+// xterm.js 的扩展色下标从 16 起算，补到目录常用的 33，保留其他色位的标准值。
+const directoryPalette = [0, 95, 135].flatMap(
+  /* 前三行固定红色为 0 */ green => [0, 95, 135, 175, 215, 255].map(
+    /* 每行仅蓝色分量变化 */ blue => '#00' + green.toString(16).padStart(2, '0') + blue.toString(16).padStart(2, '0')))
+directoryPalette[33 - 16] = themes.xshell.brightBlue
+
+// 限定到 Xshell 终端方案，切换方案时恢复 xterm.js 内置扩展色。
+export function extendedAnsi(theme: ThemeName) {
+  return theme === 'xshell' ? directoryPalette : undefined
 }
 
 type Layer = Record<string, unknown>
@@ -99,6 +115,8 @@ function sanitizeKeys(raw: Layer): KeyBindings {
 export function settingsError(layer: unknown): string {
   if (!layer || typeof layer !== 'object') return ''
   const p = layer as Layer
+  if ('headerMode' in p && !validHeaderMode(p.headerMode)) return '菜单栏和地址栏显示方式无效'
+  if ('headerExpanded' in p && typeof p.headerExpanded !== 'boolean') return '顶部展开状态需为开关值'
   if ('sharedDraft' in p && typeof p.sharedDraft !== 'boolean') return '共享草稿需为开关值'
   if ('composeHeight' in p && !validHeight(p.composeHeight)) return '撰写高度超出范围'
   if ('fontFamily' in p && !validFont(p.fontFamily)) return '终端字体无效'
@@ -205,6 +223,10 @@ export const usePreferences = defineStore('preferences', {
       const sets = state.saved.highlightSets
       return sets === undefined ? sampleSets() : setsError(sets) ? [] : sets as HighlightSet[]
     },
+    headerMode: state => validHeaderMode(state.saved.headerMode) ? state.saved.headerMode : 'remember',
+    headerExpanded(): boolean {
+      return this.headerMode === 'remember' ? this.saved.headerExpanded === true : this.headerMode === 'open'
+    },
     uiStyle: (state): StyleId => styleId(state.saved.uiStyle) ? state.saved.uiStyle : 'default',
     customStyle: (state) => state.saved.customStyle as CustomStyle | undefined,
     activeStyle(): CustomStyle | undefined {
@@ -238,6 +260,8 @@ export const usePreferences = defineStore('preferences', {
         if (!styleId(this.saved.uiStyle) || (this.saved.uiStyle === 'custom' && !this.saved.customStyle)) delete this.saved.uiStyle
         if (defaultsError(this.saved.sessionDefaults)) delete this.saved.sessionDefaults
         if (typeof this.saved.confirmMultilinePaste !== 'boolean') delete this.saved.confirmMultilinePaste
+        if (!validHeaderMode(this.saved.headerMode)) delete this.saved.headerMode
+        if (typeof this.saved.headerExpanded !== 'boolean') delete this.saved.headerExpanded
         if (typeof this.saved.showSessionsOnStartup !== 'boolean') delete this.saved.showSessionsOnStartup
         if ('logging' in this.saved && logError(this.saved.logging)) delete this.saved.logging
         this.readOnly = !!readOnly
