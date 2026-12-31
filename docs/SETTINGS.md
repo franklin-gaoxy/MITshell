@@ -94,7 +94,7 @@ v2 旧设置缺省不启用日志。首次保存 v1 时单独备份至 `settings
 | 行间距 lineHeight | 默认 1.04 倍，1～3 倍 | 全局、会话、临时覆盖 |
 | 字号 fontSize | 16，整数 8～48，全局/会话/临时覆盖 | 已开放编辑、预览并持久化 |
 | 历史行 scrollback | 3000，整数 0～100000，全局/会话 | 已校验并用于终端，未开放编辑入口 |
-| 主题 theme | xterm / white / night / paper / xshell，缺省跟随风格 | 已开放，仅切换终端区配色并持久化；界面外框由风格菜单独立设置。xshell 对照 Xshell 默认外观取近似色，并显式固定 16 色 |
+| 主题 theme | xterm / white / night / paper / xshell，缺省跟随风格 | 已开放，仅切换终端区配色并持久化；界面外框由风格菜单独立设置。xshell 为内置方案，显式固定 16 色 |
 | 发送后清空 clearAfterSend | false，仅成功且草稿未变时清空 | 已开放入口并持久化 |
 | 键鼠 | Ctrl+C 条件复制、Ctrl+V 粘贴，选中自动复制默认关，右键默认弹菜单，双击分隔符可自定义 | 键位可改、清除、恢复默认并持久化（`keyBindings`）；`copyOnSelect`、`rightClick`、`wordSeparator`、`confirmMultilinePaste` 已开放；终端右键菜单已做 |
 | 共享草稿 sharedDraft | false，布尔值 | 保存后切换，每个窗口有自己的共享文档 |

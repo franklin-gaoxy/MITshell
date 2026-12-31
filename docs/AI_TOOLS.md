@@ -1,6 +1,6 @@
-# MITshell · AI 直连工具
+# MITshell MCP 配置与授权
 
-0.0.2 开发版的本机 MCP 使用 stdio。`-desktop` 提供 16 个工具，添加 `-control` 后共 25 个。查看和管理保存的配置、独立 SSH 执行均可在没有 GUI 时使用。操作可见终端需要同一目录下配套的 `MITshell.exe` 正在运行。服务不监听网络端口。P8 MCP 已完成，独立 CLI 暂缓，见 [开发路线](ROADMAP.md)。
+0.0.2 开发版的本机 MCP 使用 stdio。`-desktop` 提供 16 个工具，添加 `-control` 后共 25 个。查看和管理保存的配置、独立 SSH 执行均可在没有 GUI 时使用。操作可见终端需要同一目录下配套的 `MITshell.exe` 正在运行。服务不监听网络端口。接入其他客户端、手动握手与结果解析见 [AI 接口调用指南](MCP_API.md)。独立 CLI 仍在 [设计阶段](CLI.md)。
 
 桌面模式跟随 MITshell 数据目录和 Sessions 文件树。切换位置前请停止所有桌面模式 MCP 实例和 GUI 窗口，重新启动后生效。
 
