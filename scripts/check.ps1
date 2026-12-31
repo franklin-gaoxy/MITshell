@@ -7,7 +7,7 @@ function Invoke-MITshellStep {
   & $Program @Arguments
   if ($LASTEXITCODE -ne 0) { throw "$Program failed ($LASTEXITCODE)" }
 }
-# Provide the generated resource to one Go package without modifying its source directory.
+# Build one package with a temporary Windows resource and remove it afterwards.
 function Build-MITshellBinary {
   param([string]$Name, [string]$Package, [string]$Version, [string]$Description, [string[]]$Options)
   if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw 'Use a three-part application version.' }
@@ -35,12 +35,15 @@ function Build-MITshellBinary {
       [IO.File]::WriteAllBytes((Resolve-Path -LiteralPath $resource).Path, $object)
     }
   }
-  $virtual = [IO.Path]::GetFullPath((Join-Path $PWD "$Package/mitshell_icon.syso"))
-  $overlay = "build/$Name.overlay.json"
-  $mapping = @{ Replace = @{ $virtual = $out } } | ConvertTo-Json
-  [IO.File]::WriteAllText((Join-Path $PWD $overlay), $mapping, [Text.UTF8Encoding]::new($false))
+  # go packs .syso from its real path, so an overlay cannot add it; place it in the package temporarily.
+  $target = [IO.Path]::GetFullPath((Join-Path $PWD "$Package/mitshell_icon.syso"))
+  Copy-Item -LiteralPath $out -Destination $target -Force
   $file = "build/$Name.exe"
-  Invoke-MITshellStep go.exe (@('build', "-overlay=$overlay") + $Options + @('-o', $file, $Package))
+  try {
+    Invoke-MITshellStep go.exe (@('build') + $Options + @('-o', $file, $Package))
+  } finally {
+    if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Force }
+  }
   $info = (Get-Item -LiteralPath $file).VersionInfo
   if ($info.ProductVersion -ne $Version -or $info.FileDescription -ne $Description) {
     throw "Missing or invalid Windows resources in $file"
