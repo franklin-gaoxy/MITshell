@@ -38,26 +38,26 @@ describe('设置存储与预览', () => {
     p.open()
     p.draft!.fontSize = 22
     p.draft!.theme = 'paper'
-    p.draft!.clearAfterSend = true
+    p.draft!.clearAfterSend = false
     expect(p.preview.fontSize).toBe(22)
     expect(p.preview.theme).toBe('paper')
-    expect(p.preview.clearAfterSend).toBe(true)
+    expect(p.preview.clearAfterSend).toBe(false)
     expect(p.effective.fontSize).toBe(18)
     p.cancel()
     expect(p.editing).toBe(false)
     expect(p.preview.fontSize).toBe(18)
     expect(p.preview.theme).toBe('xterm')
-    expect(p.preview.clearAfterSend).toBe(false)
+    expect(p.preview.clearAfterSend).toBe(true)
     expect(calls).toEqual([])
   })
   it('恢复默认值清除覆盖项，保存一次提交', async () => {
     const p = usePreferences()
-    const { port, calls } = fakePort({ fontSize: 18, clearAfterSend: true })
+    const { port, calls } = fakePort({ fontSize: 18, clearAfterSend: false })
     await p.load(port)
     p.open()
     p.reset()
     expect(p.preview.fontSize).toBe(defaults.fontSize)
-    expect(p.preview.clearAfterSend).toBe(false)
+    expect(p.preview.clearAfterSend).toBe(true)
     expect(p.preview.scrollback).toBe(defaults.scrollback)
     expect(await p.save(port)).toBe(true)
     expect(calls).toEqual([{}])

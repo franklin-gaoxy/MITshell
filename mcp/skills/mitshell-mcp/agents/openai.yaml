@@ -1,0 +1,6 @@
+interface:
+  display_name: "MITshell MCP"
+  short_description: "查询 MITshell 会话、读取共享终端并跟踪已授权的 SSH 任务"
+  icon_small: "./assets/logo.svg"
+  icon_large: "./assets/logo.svg"
+  default_prompt: "请用 $mitshell-mcp 列出前十个已保存会话的名称和分组，不连接服务器。"

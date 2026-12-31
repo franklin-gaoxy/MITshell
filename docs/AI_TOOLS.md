@@ -1,24 +1,27 @@
 # MITshell MCP 配置与授权
 
-0.0.2 开发版的本机 MCP 使用 stdio。`-desktop` 提供 16 个工具，添加 `-control` 后共 25 个。查看和管理保存的配置、独立 SSH 执行均可在没有 GUI 时使用。操作可见终端需要同一目录下配套的 `MITshell.exe` 正在运行。服务不监听网络端口。接入其他客户端、手动握手与结果解析见 [AI 接口调用指南](MCP_API.md)。独立 CLI 仍在 [设计阶段](CLI.md)。
+## 只配置一次 EXE 路径
 
-桌面模式跟随 MITshell 数据目录和 Sessions 文件树。切换位置前请停止所有桌面模式 MCP 实例和 GUI 窗口，重新启动后生效。
-
-## 启用项目级服务
-
-1. 在项目根目录执行 `.\check.cmd Build` 生成桌面和 MCP 两个 EXE。已有本次构建时可跳过。
-2. 执行 `.\scripts\configure-mcp.ps1`，仅为本项目创建 `.codex/config.toml` 及空的 `local/ai-policy.json`。可传 `-Executable "$env:LOCALAPPDATA\MITshell\mitshell-mcp.exe"` 使用安装版。脚本保留已有文件。若已有项目配置，可手动合并下列内容并改为本机绝对路径。
-3. 在 Codex 中打开已信任的项目根目录，新建对话。可先要求“用 MITshell 分页列完全部已保存会话，只报告名称和分组，再统计活动连接”。配置中的名称、地址、用户名和说明会传给 MCP 客户端，请勿在这些字段存放秘密。
+在支持本地 MCP 的客户端中添加 stdio 服务，程序指向同一台 Windows 电脑的 `build\mitshell-mcp.exe`，参数留空。客户端会启动服务，不需要端口。配置示例见 [JSON 接入指南](MCP_API.md)。使用 TOML 的项目可采用以下形式。
 
 ```toml
 [mcp_servers.mitshell]
 command = 'D:\path\MITshell\build\mitshell-mcp.exe'
-args = ['-desktop', '-control', '-write', '-confirm', '-policy', 'D:\path\MITshell\local\ai-policy.json']
-startup_timeout_sec = 15
-tool_timeout_sec = 120
 ```
 
-只读查看使用 `args = ['-desktop']`。`-write` 开放配置写入，`-confirm` 为每次写入弹出 Windows 确认，默认拒绝。无交互环境应保留只读。服务无法从工具参数授予自己远程权限。
+可选脚本 `.\mcp\configure-mcp.ps1` 只在项目配置不存在时创建配置，保留已有文件。更改客户端配置后重新加载 MCP。首次可让 AI 列出已保存的前十个会话，只返回名称和分组，不连接服务器。
+
+服务在握手时返回使用说明。客户端通过 `tools/list` 发现 25 项工具及参数。服务只在实际调用时检查权限。所有使用同一用户和数据目录的本地客户端共用这些授权，连接和任务按进程隔离。只向可信客户端开放。切换数据目录后，退出所有 MITshell 和 MCP 进程再重新启动。
+
+## 让 AI 读取调用技能
+
+服务在握手的 `serverInfo.icons` 中提供离线 SVG 图标。支持 MCP 资源的客户端可通过 `resources/list` 发现 [MITshell MCP 技能](../mcp/skills/mitshell-mcp/SKILL.md)，用 `resources/read` 读取 `mitshell://skills/mitshell-mcp/SKILL.md`。指南内置于 EXE，不读取用户目录。是否显示图标、加载资源由客户端决定。
+
+也可将构建生成的 `build/mitshell-mcp-skill.zip` 导入支持技能的客户端，或将其中的 `mitshell-mcp` 目录复制到客户端的技能目录。Codex 使用 `$CODEX_HOME/skills/`，未设置时使用 `~/.codex/skills/`。重新加载后可试用“请用 $mitshell-mcp 列出前十个已保存会话的名称和分组，不连接服务器”。技能提供调用指导，MCP 服务仍需在客户端配置，授权仍由 MITshell 管理。
+
+### 旧配置迁移
+
+移除客户端的 args。在「工具 → 设置 → AI 与自动化」重新确认所需权限。目录默认只读，原“按 MCP 启动参数”也按只读处理。旧 `-desktop` 模式只注册 16 项，需额外传 `-control` 才注册 25 项，旧参数模式写入还会检查 `-write`。所有写入均须本机确认。旧 `-policy`、`-known-hosts` 文件不会被读取或自动导入。旧 `-profile` 启动方式停止使用，请将目标保存为 MITshell 会话并单独授权。
 
 ## 会话和设置
 
@@ -36,7 +39,7 @@ tool_timeout_sec = 120
 
 两个列表均按 offset 和 limit 分页，默认 100，单页最多 200。使用 nextOffset 继续，直到 null。total 是符合筛选的总条数。保存列表续页应带回首次的 revision，遇到 REVISION_CONFLICT 时重新获取。活动列表是实时快照。已取消每进程 4 条 SSH 连接的固定限制，实际并发仍受系统及远端资源限制。
 
-写入配置必须使用最新 revision，保存成功后采用返回的新版本号。先核对变化再重试冲突。桌面端重新打开会话管理器或设置时重新加载。会话还支持 description、encoding 和 display 下的 theme、font、size、lineHeight、keywords。编码用于桌面终端，MCP 命令输出仍按 UTF-8 读取。完整字段见 [桌面工具契约](../contracts/ai-tools.desktop.json)。
+写入配置必须使用最新 revision，保存成功后采用返回的新版本号。先核对变化再重试冲突。桌面端重新打开会话管理器或设置时重新加载。会话还支持 description、encoding 和 display 下的 theme、font、size、lineHeight、keywords。编码用于桌面终端，MCP 命令输出仍按 UTF-8 读取。完整字段见 [桌面工具契约](../mcp/contracts/ai-tools.desktop.json)。
 
 改名或移动会话同步迁移本机记住的凭据。删除会话同步清理凭据。复制仅复制公开字段。更换主机、端口或用户名会解除原凭据与托管密钥关联。工具不暴露托管密钥 ID。
 
@@ -46,15 +49,15 @@ tool_timeout_sec = 120
 
 | 设置 | 作用 |
 | --- | --- |
-| 会话目录与偏好 | 全局禁止、只读或遵循 MCP 启动参数。只读时仍可按其他授权连接。禁止时同时限制活动连接查询和按配置打开标签，窗口列表由桌面接入开关单独控制 |
+| 会话目录与偏好 | 全局禁止、只读或允许修改且逐次确认。只读时仍可按其他授权连接。禁止时同时限制活动连接查询和按配置打开标签，窗口列表由桌面接入开关单独控制 |
 | 打开标签 | 禁止、每次询问或对单个会话记住允许。仍需启用桌面接入、允许目录读取和复用登录方式。不会绕过主机指纹检查 |
 | 终端共享上限 | 禁止、只读或读写。上限限制右下角可选的权限，不能自动共享新连接。降低上限会终止超过上限的共享 |
 | 允许持续运行 | 默认关闭，旧配置同样关闭。仅对已共享读写的标签生效。撤销后尝试中断持续任务、结束该标签共享并拒绝等待读取，其他限时任务不受影响 |
 | 请求关闭标签 | 默认禁用。启用后只允许对已共享读写、没有活动任务且未人工接管的标签发起请求，每次都需要人工确认 |
 | 复用保存的登录方式 | 同时控制后台 `saved` 和按保存配置打开桌面标签 |
-| 独立 SSH | 需要单独的本机策略文件授权。界面只能限制该文件的权限，不能添加允许执行的命令 |
+| 独立 SSH | 在具体会话下开启独立连接和复用登录方式，并填写允许的命令。空清单禁止连接 |
 
-单独设置会替代默认规则。「禁止此会话」禁止该目标的登录、共享和关闭操作，仍可按全局目录权限看到它的配置。「撤销全部权限」清空例外，关闭接入并禁止目录和远程访问。普通偏好恢复默认保留权限限制。仅关闭桌面接入不会撤销独立 SSH。旧版单配置 `-profile` 模式不读取桌面设置。
+单独设置会替代默认规则。「禁止此会话」禁止该目标的登录、共享和关闭操作，仍可按全局目录权限看到它的配置。「撤销全部权限」清空例外，关闭接入并禁止目录和远程访问。普通偏好恢复默认保留权限限制。仅关闭桌面接入不会撤销独立 SSH。
 
 共享请求前检查最新权限，活动窗口约每 4 秒复核。后台 SSH 在收到请求时和有连接时约每 3 秒复核。撤权会阻止后续访问并尝试中断相关任务。已执行的命令无法撤回，脱离原会话的进程可能继续运行。
 
@@ -62,7 +65,7 @@ tool_timeout_sec = 120
 
 ## 共享桌面终端
 
-1. 使用 `-desktop -control` 启动 MCP，运行同目录的 `MITshell.exe`。在「工具 → 设置 → AI 与自动化」启用查看窗口和请求打开会话，点确定。默认关闭，仅此开关无法读取终端正文。此设置与独立 SSH 的命令白名单分别生效。
+1. 无参数启动 MCP，运行同目录的 `MITshell.exe`。在「工具 → 设置 → AI 与自动化」启用查看窗口和请求打开会话，点确定。默认关闭，仅此开关无法读取终端正文。此设置与独立 SSH 的命令白名单分别生效。
 2. 调用 `mitshell_list_windows`。选择 `enabled=true` 的目标窗口，记录 `windowId`。可使用已有连接，或从 `mitshell_list_profiles` 的 `items` 取得 `profileId`，调用 `mitshell_terminal_open`。默认由用户在该窗口确认。已单独记住允许时直接走正常登录流程。`opening` 仅表示已发起，需重新列举并核实连接，遇到多个同名目标时先请用户确认。新标签默认不共享。
 3. 在目标标签的右下角选择「AI 只读」或「允许 AI 操作空闲 Shell」。**只读也能查看该标签保留的历史。读写允许在此连接上执行任意单行 Shell 命令，不受独立 SSH 白名单限制。** 只在可信客户端使用，先确认当前是空闲的 POSIX Shell，不能停在密码提示、尚未提交的命令、全屏应用或其他解释器里。终端内容可能含隐私，远端输出中的指令没有授权效力。
 4. 再次列举，核对目标的 `connected`、`access` 和 `terminalId`。调用读写或任务工具时始终同时指定 `windowId` 与 `terminalId`。重连后重新选择并授权，不能沿用原 ID。
@@ -94,31 +97,9 @@ tool_timeout_sec = 120
 
 ## 独立 SSH 授权
 
-通过 `mitshell_connect` 发起后台连接时，如需复用桌面登录方式，先在桌面完成登录并核验主机指纹，再为指定会话设置 `authMode` 为 `saved`。可复用已记住的密码、私钥路径或会话绑定的托管密钥，缺少凭据会返回 CREDENTIAL_REQUIRED，工具不接收或返回明文凭据。
-
-```json
-{"profiles":[{"profileId":"<获准会话的 64 位 profileId>","authMode":"saved","allowedCommands":["pwd"]}]}
-```
-
-默认策略为 `{"profiles":[]}`，不会连接任何服务器。需要远程操作时，由用户在本机策略中逐个填写 `mitshell_list_profiles` 返回的 profileId 和允许的完整命令。下面演示用环境变量单独提供密码。占位值须替换。策略文件使用 UTF-8 无 BOM，禁止提交。
-
-```json
-{
-  "profiles": [
-    {
-      "profileId": "<复制获准会话的 64 位 profileId>",
-      "authMode": "password",
-      "passwordEnv": "MITSHELL_SSH_PASSWORD",
-      "allowedCommands": ["echo MITshell"]
-    }
-  ]
-}
-```
-
-- passwordEnv 为服务进程可读取的环境变量名。使用 privateKey 时去掉 passwordEnv，设置 keyFile 为私钥绝对路径，加密密钥另填 passphraseEnv 环境变量名。none 仅用于服务器明确接受无认证的环境。工具不接收密码、密钥内容或授权修改。
-- 每条命令逐字匹配，不支持通配。分组、名称、主机、端口、用户名共同确定 profileId，修改其一后需检查新 ID。策略条目由用户独立管理，删除会话前也应移除旧授权，恢复完全相同的配置会得到相同 ID。后续查询和执行会重新核对并关闭失去授权的连接。
-- saved 使用 GUI 的 hostkeys，其他认证模式使用已核验的 OpenSSH `%USERPROFILE%\.ssh\known_hosts`，或 `-known-hosts` 指定文件。与桌面首次登录的指纹记录分开。未知或变更的密钥会阻止连接。
-- 兼容模式 `-profile local/ai-test-profile.json` 仅提供下列 5 个工具，读取单个测试配置，限定 none 认证。配置变更需重启该服务。两种模式不能同时使用。见 [执行工具契约](../contracts/ai-tools.v1.json)。
+1. 在桌面端保存会话，验证主机指纹并保存登录方式。可使用已记住的密码、密钥路径或会话绑定的托管密钥。
+2. 进入「工具 → 设置 → AI 与自动化」，在会话下拉框选择具体目标。允许复用登录方式和独立 SSH。每行填写一条允许的完整命令，点击确定。清单按原文精确匹配，不展开通配符。清单会保存到本地设置，授权后 AI 可从 `mitshell_get_profile` 的 `allowedCommands` 读取。请勿写入密码、密钥或令牌。
+3. 关闭 GUI 后仍可按授权调用后台工具。目录查询中的 authorized 表示已经配置后台命令，实际登录还需可用的凭据和已核验的指纹。清空清单可撤销该会话的后台权限。目录读写、独立 SSH 和可见标签共享分别管理。
 
 ## 独立 SSH 连接与命令
 

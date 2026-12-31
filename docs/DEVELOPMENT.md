@@ -1,6 +1,6 @@
 # MITshell 开发指南
 
-先看 [当前交付范围](STATUS.md) 和 [协作约定](../AGENTS.md)。接入现有 AI 能力请读 [MCP 配置](AI_TOOLS.md) 和 [接口调用](MCP_API.md)。开发独立命令行请直接看 [CLI 需求与验收](CLI.md)。
+按模块查代码见 [目录与调用关系](DIRECTORY.md)。先看 [当前交付范围](STATUS.md) 和 [协作约定](../AGENTS.md)。接入现有 AI 能力请读 [MCP 配置](AI_TOOLS.md) 和 [接口调用](MCP_API.md)。开发独立命令行请直接看 [CLI 需求与验收](CLI.md)。
 
 ## 构建和运行
 
@@ -19,13 +19,13 @@
 
 | 任务 | 先看这里 | 需保持的行为 |
 | --- | --- | --- |
-| MCP 工具 | [启动参数](../cmd/mitshell-mcp/main.go)、[注册与校验](../internal/automation/mcp.go)、[契约嵌入](../contracts/embed.go) | 工具注册、参数约束和测试同步更新 |
+| MCP 工具 | [启动参数](../mcp/main.go)、[注册与校验](../mcp/server/server.go)、[契约嵌入](../mcp/contracts/embed.go) | 工具注册、参数约束和测试同步更新 |
 | 保存会话、权限与审计 | [目录](../internal/automation/catalog.go)、[策略](../internal/automation/policy.go)、[权限](../internal/prefs/ai.go)、[操作记录](../internal/prefs/audit.go) | 版本冲突拒写，策略只能收窄，敏感信息不入日志 |
 | 后台 SSH | [连接归属](../internal/automation/service.go)、[任务](../internal/automation/job.go)、[SSH](../internal/automation/ssh.go) | 各客户端独立，保持请求去重、超时和分页 |
 | 可见终端 | [控制管道](../internal/compose/control_windows.go)、[桌面桥接](../control_desktop.go)、[目标与权限](../frontend/src/composables/useAI.ts)、[任务状态](../frontend/src/core/aiTerminal.ts) | 窗口与连接 ID 同时校验，人工接管优先 |
 | 桌面输入与呈现 | [架构](ARCHITECTURE.md)、[发送协议](PROTOCOL.md)、[交互](INTERACTION.md)、[界面规范](UI_DESIGN.md) | 复用现有动作和统一发送入口，保持终端实例稳定 |
 | 设置与数据 | [设置模型](SETTINGS.md)、[桌面入口](../main.go) | 默认目录为 `%APPDATA%\MITshell`，支持指定目录。切换前退出所有 GUI 和 MCP 进程 |
-| SFTP | [本地选择器](../transfer_desktop.go)、[传输](../internal/session/transfer.go)、[目录](../internal/session/folders.go)、[批量操作](../internal/session/file_batch.go) | 只为原连接开通道，批量删除有二次确认 |
+| SFTP | [双栏窗口](../frontend/src/components/transfer/FileDialog.vue)、[桌面桥接](../transfer_desktop.go)、[本地浏览](../internal/transfer/local.go)、[传输](../internal/transfer/transfer.go)、[目录](../internal/transfer/folders.go)、[批量操作](../internal/transfer/file_batch.go) | 只为原连接开通道，批量删除有二次确认 |
 
 ## CLI 实现交接
 
@@ -38,6 +38,6 @@
 
 ## 发布与数据保护
 
-版本由 [frontend/package.json](../frontend/package.json) 提供。首次生成 Windows 图标需本机 Chrome 离线渲染 [logo.svg](../logo.svg)。优先用 Windows SDK 和 .NET Framework 资源工具，缺少 SDK 时使用 [图标辅助模块](../scripts/iconhelper/go.mod)。制作 MSI 另需 WiX 3.14.1，执行 [打包脚本](../scripts/package.ps1) 并传入 `-WixBin`。沿用 UpgradeCode，发布前递增三段式版本并同步锁文件。
+桌面版本由 [frontend/package.json](../frontend/package.json) 提供，MCP 版本取自 [server.Version](../mcp/server/server.go)。两种 EXE 共用项目图标，MCP 保持 stdio 控制台入口。更新根目录 Logo 时同步 [技能 SVG](../mcp/skills/mitshell-mcp/assets/logo.svg)。`check.cmd MCP` 和 `check.cmd Build` 均生成服务与独立技能 ZIP。首次生成 Windows 图标需本机 Chrome 离线渲染 [logo.svg](../logo.svg)。优先用 Windows SDK 和 .NET Framework 资源工具，缺少 SDK 时使用 [图标辅助模块](../scripts/iconhelper/go.mod)。制作 MSI 另需 WiX 3.14.1，执行 [打包脚本](../scripts/package.ps1) 并传入 `-WixBin`。沿用 UpgradeCode，发布前递增三段式版本并同步锁文件。
 
 升级前退出旧程序，备份数据目录。卸载保留本机偏好、主机信任、已保存的凭据和日志。不要将会话目录、策略、密钥、真实输出、个人客户端配置、构建产物或依赖目录提交到仓库。

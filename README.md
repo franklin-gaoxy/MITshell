@@ -15,6 +15,6 @@ MITshell 是一款面向 Windows 的 AI SSH 工具。你可以在多标签和分
 
 ## 接入 AI
 
-将支持 MCP 的客户端指向 `build\mitshell-mcp.exe`，传输方式选择 `stdio`，启动参数使用 `-desktop`。建议先让 AI 列出已保存的会话。终端共享默认关闭。
+将支持 MCP 的客户端指向 `build\mitshell-mcp.exe`，传输方式选择 `stdio`，启动参数留空。权限在「工具 → 设置 → AI 与自动化」管理。建议先让 AI 列出已保存的会话。后台命令和终端共享默认未授权。
 
-[配置 MCP 与管理授权](docs/AI_TOOLS.md) · [AI 接口调用示例](docs/MCP_API.md) · [开发指南](docs/DEVELOPMENT.md) · [项目进度](docs/STATUS.md)
+[MITshell MCP 技能](mcp/skills/mitshell-mcp/SKILL.md) · [配置 MCP 与管理授权](docs/AI_TOOLS.md) · [AI 接口调用示例](docs/MCP_API.md) · [目录说明](docs/DIRECTORY.md) · [开发指南](docs/DEVELOPMENT.md) · [项目进度](docs/STATUS.md)

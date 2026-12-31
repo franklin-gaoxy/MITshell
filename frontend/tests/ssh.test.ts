@@ -30,6 +30,8 @@ it('设置重置保留会话，保存失败后仍沿用旧配置', async () => {
 })
 
 it('复制连接保留其他分屏，断开后重连换 ID 并迁移草稿，旧发送不能改投', async () => {
+  // 显式关闭共享后仍应保留原有的独立草稿迁移。
+  usePreferences().saved = { sharedDraft: false }
   const ws = splitWorkspace()
   expect(ws.attach('ssh-first', p, 'ssh-a', false)).toBe(true)
   ws.drafts['ssh-first'] = '草稿'

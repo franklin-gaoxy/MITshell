@@ -37,7 +37,7 @@ watch(/* 使用稳定实例作为订阅边界 */ () => props.terminal, (term, _,
     </span>
     <slot />
     <span><Icon name="terminal" />{{ ws.connection(ws.active) }}</span>
-    <button v-if="ws.session(ws.active)?.log" class="warn" title="会话日志" @click="emit('logs')">正在记录</button>
+    <button v-if="ws.session(ws.active)?.log" class="warn" title="会话日志" @click="emit('logs')">{{ ws.session(ws.active)?.log?.paused ? '记录已暂停' : '正在记录' }}</button>
 
     <span v-if="ws.active" title="终端编码">{{ ws.session(ws.active)?.profile?.encoding ?? 'UTF-8' }}</span>
     <span v-if="ws.active" title="终端尺寸（列 × 行）"><Icon name="size" />{{ size }}</span>

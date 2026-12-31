@@ -6,7 +6,7 @@ import { defineStore } from 'pinia'
 
 // 会话 ID 是运行期的稳定标识：由 SSH 后端签发，关闭后不复用，发送目标一律按 ID 定位。
 export type Id = string
-export interface Session { ai?: 'read' | 'write' | 'running' | 'stopping' | 'paused'; id: Id; name: string; pane: number; profile: Profile; connected: boolean; display?: Display; log?: { path: string; options: LogOptions }; pending?: boolean }
+export interface Session { ai?: 'read' | 'write' | 'running' | 'stopping' | 'paused'; id: Id; name: string; pane: number; profile: Profile; connected: boolean; display?: Display; hasLog?: boolean; log?: { path: string; options: LogOptions; paused?: boolean }; pending?: boolean }
 export type Direction = 'right' | 'down'
 export type Side = 'left' | 'right' | 'top' | 'bottom'
 

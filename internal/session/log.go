@@ -38,6 +38,8 @@ type recorder struct {
 	mu     sync.Mutex
 	log    *logFile
 	closed bool
+	paused bool
+	last   string
 	fail   func()
 }
 
@@ -173,8 +175,50 @@ func (m *Manager) StartLog(id string, opts LogOptions) (string, error) {
 		return "", errors.New("无法创建日志文件，请检查权限和磁盘空间")
 	}
 	rec.log = l
+	rec.paused = false
 	return l.base, nil
 }
+
+// PauseLog 保持原分卷打开，只切换当前会话的捕获状态。
+func (m *Manager) PauseLog(id string, paused bool) error {
+	r := m.get(id)
+	if r == nil {
+		return disconnected
+	}
+	rec := &r.record
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	if rec.log == nil {
+		return errors.New("当前未在记录日志")
+	}
+	rec.paused = paused
+	if !paused {
+		rec.log.plain = plainText{}
+	}
+	return nil
+}
+
+// LogPath 由记录器提供当前分卷或最后完成的分卷，不接受前端提供的路径。
+func (m *Manager) LogPath(id string) (string, error) {
+	r := m.get(id)
+	if r == nil {
+		return "", disconnected
+	}
+	rec := &r.record
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	if rec.log != nil && rec.log.file != nil {
+		if err := rec.log.file.Sync(); err != nil {
+			return "", err
+		}
+		return rec.log.file.Name(), nil
+	}
+	if rec.last == "" {
+		return "", errors.New("当前会话还没有日志")
+	}
+	return rec.last, nil
+}
+
 func (m *Manager) StopLog(id string) error {
 	if r := m.get(id); r != nil {
 		return r.record.stop(false)
@@ -189,10 +233,12 @@ func (rec *recorder) stop(closing bool) error {
 	}
 	if rec.log != nil {
 		l := rec.log
+		rec.last = l.file.Name()
 		rec.log = nil
 		if l.finish() != nil {
 			return errors.New("日志未能完整保存，请检查磁盘和 .partial 文件")
 		}
+		rec.last = rec.last[:len(rec.last)-len(".partial")]
 	}
 	return nil
 }
@@ -200,7 +246,7 @@ func (rec *recorder) capture(mode string, data []byte) {
 	rec.mu.Lock()
 	defer rec.mu.Unlock()
 	l := rec.log
-	if l == nil || l.opts.Mode != mode {
+	if l == nil || rec.paused || l.opts.Mode != mode {
 		return
 	}
 	if l.write(data) != nil {

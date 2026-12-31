@@ -232,6 +232,7 @@ main:has(.compose:focus-within, dialog[open]) .pane, body:has(.dropdown) .pane {
 .editor { min-height: 0; min-width: 0; flex: 1; background: var(--paper); user-select: text }
 .editor .cm-editor { height: 100%; font: 13px var(--mono) }
 .editor .cm-editor.cm-focused { outline: none }
+.editor .cm-editor .cm-placeholder { color: var(--muted); opacity: .78; font-family: var(--ui-font); user-select: none }
 .editor .cm-scroller { overflow: auto; font-family: inherit }
 .editor .cm-content { padding: 3px 0; caret-color: var(--text) }
 .statusbar { height: var(--status-h); font-size: var(--status-size); font-variant-numeric: tabular-nums }

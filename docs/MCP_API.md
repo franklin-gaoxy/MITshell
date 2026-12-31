@@ -10,8 +10,7 @@
 {
   "mcpServers": {
     "mitshell": {
-      "command": "D:\\path\\MITshell\\build\\mitshell-mcp.exe",
-      "args": ["-desktop"]
+      "command": "D:\\path\\MITshell\\build\\mitshell-mcp.exe"
     }
   }
 }
@@ -34,25 +33,25 @@
 {"ok":true,"items":[],"total":0,"nextOffset":null}
 ```
 
-实际还会收到 `revision`、`policyLoaded` 和 `writable`。只要 `nextOffset` 不为 null，就将它作为下页 offset，带回首页 revision 并保持筛选条件。若发生版本冲突，重新从第一页获取。工具可被发现不代表已获得执行权限。
+实际还会收到 `revision`、`policyLoaded` 和 `writable`。前者表示权限快照已加载，具体连接仍要核对 `authorized`。只要 `nextOffset` 不为 null，就将它作为下页 offset，带回首页 revision 并保持筛选条件。若发生版本冲突，重新从第一页获取。工具可被发现不代表已获得执行权限。
 
 ## 选择接口
 
-以下工具名全部使用 `mitshell_` 前缀。运行时以 `tools/list` 返回的 inputSchema 为准。服务合并 [独立执行契约](../contracts/ai-tools.v1.json) 与 [桌面扩展契约](../contracts/ai-tools.desktop.json)。基础桌面模式共 16 项，增加 `-control` 后共 25 项。
+以下工具名全部使用 `mitshell_` 前缀。运行时以 `tools/list` 返回的 inputSchema 为准。服务合并 [独立执行契约](../mcp/contracts/ai-tools.v1.json) 与 [桌面扩展契约](../mcp/contracts/ai-tools.desktop.json)。无参数启动提供全部 25 项。`initialize` 的 `result.instructions` 说明选择工具的顺序。`tools/list` 返回每项的 `name`、`description`、`inputSchema` 和 `outputSchema`。客户端决定发送给模型的工具范围。
 
 | 能力 | 工具名，省略前缀 | 调用约束 |
 | --- | --- | --- |
-| 已保存会话 | list_profiles、get_profile | 用 profileId 选择配置 |
-| 编辑会话 | create_profile、update_profile、copy_profile、delete_profile、rename_group | 需 `-write`、有效权限与最新 revision。建议同时使用 `-confirm` |
+| 已保存会话 | list_profiles、get_profile | 用 profileId 选择配置。授权后 get_profile 可返回 allowedCommands |
+| 编辑会话 | create_profile、update_profile、copy_profile、delete_profile、rename_group | 需设置允许修改、最新 revision 和本机逐次确认 |
 | 设置 | get_settings、update_settings | 更新传 revision 和 patch，不提供自授权入口 |
 | 活动连接 | list_sessions | 桌面项只展示状态，不能作为后台 SSH 句柄 |
-| 独立 SSH | connect、exec、read、cancel、reconnect、disconnect | 需要 `-policy` 指定的本机授权，命令逐字匹配 |
-| 窗口与可见终端 | list_windows、terminal_open、terminal_read、terminal_input、terminal_exec、terminal_close | 需 `-control` 和桌面接入，读取或操作正文还需目标标签共享 |
-| 可见终端任务 | task_status、task_read、task_cancel | 需 `-control`，绑定原窗口、连接和任务 |
+| 独立 SSH | connect、exec、read、cancel、reconnect、disconnect | 需在设置中授权具体会话，命令逐字匹配 |
+| 窗口与可见终端 | list_windows、terminal_open、terminal_read、terminal_input、terminal_exec、terminal_close | 需桌面接入，读取或操作正文还需目标标签共享 |
+| 可见终端任务 | task_status、task_read、task_cancel | 绑定原窗口、连接和任务 |
 
 ### 独立 SSH
 
-适合按白名单执行后台命令，不依赖窗口。配置 `-desktop -policy <绝对路径>` 后，保持同一个 MCP 子进程。以下每行都是 `tools/call` 的 params 模板。尖括号表示应替换的值。后续步骤依赖前一步结果，不能整段发送。
+适合按白名单执行后台命令，不依赖窗口。在 MITshell 设置中配置具体会话的后台命令，保持同一个 MCP 子进程。以下每行都是 `tools/call` 的 params 模板。尖括号表示应替换的值。后续步骤依赖前一步结果，不能整段发送。
 
 ```jsonl
 {"name":"mitshell_connect","arguments":{"profileId":"<获准的 profileId>"}}
@@ -65,7 +64,7 @@
 
 ### 共享桌面终端
 
-适合需要现有 Shell 上下文的操作。使用 `-desktop -control`，用户在 GUI 中开启接入并共享指定标签。先调用 `mitshell_list_windows`，核对窗口、分屏、连接与共享权限。下面用模拟 ID 演示读取最近 20 行，不可将示例 ID 用于真实请求。
+适合需要现有 Shell 上下文的操作。用户在 GUI 中开启接入并共享指定标签。先调用 `mitshell_list_windows`，核对窗口、分屏、连接与共享权限。下面用模拟 ID 演示读取最近 20 行，不可将示例 ID 用于真实请求。
 
 ```json
 {"name":"mitshell_terminal_read","arguments":{"windowId":"1234-00000000000000000000000000000001","terminalId":"ssh-00000000000000000000000000000002","lines":20,"offset":0}}

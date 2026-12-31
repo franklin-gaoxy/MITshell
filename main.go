@@ -30,6 +30,7 @@ type Bridge struct {
 	control   desktopControl
 	peers     *compose.Hub
 	files     transferSlot
+	edits     editorSessions
 	location  *prefs.Location
 	ctx       context.Context
 	transport *session.Manager
@@ -61,6 +62,23 @@ func (b *Bridge) StartLog(id string, opts session.LogOptions) (string, error) {
 	return b.transport.StartLog(id, opts)
 }
 func (b *Bridge) StopLog(id string) error { return b.transport.StopLog(id) }
+
+// PauseLog 启停当前分卷的数据捕获。
+func (b *Bridge) PauseLog(id string, paused bool) error { return b.transport.PauseLog(id, paused) }
+
+// OpenLog 只用系统文本查看器打开记录器返回的路径，不执行日志文件。
+func (b *Bridge) OpenLog(id string) error {
+	file, err := b.transport.LogPath(id)
+	if err != nil {
+		return err
+	}
+	cmd := exec.Command(filepath.Join(os.Getenv("WINDIR"), "System32", "notepad.exe"), file)
+	if err = cmd.Start(); err != nil {
+		return err
+	}
+	return cmd.Process.Release()
+}
+
 func (b *Bridge) OpenLogs() error {
 	dir := b.transport.LogRoot()
 	if err := os.MkdirAll(dir, 0700); err != nil {

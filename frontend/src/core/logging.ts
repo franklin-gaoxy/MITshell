@@ -28,4 +28,6 @@ export interface LogPort {
   StartLog(id: string, options: LogOptions): Promise<string>
   StopLog(id: string): Promise<void>
   OpenLogs(): Promise<void>
+  OpenLog(id: string): Promise<void>
+  PauseLog(id: string, paused: boolean): Promise<void>
 }

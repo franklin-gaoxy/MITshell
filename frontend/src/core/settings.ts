@@ -17,7 +17,7 @@ export const defaults = Object.freeze({
   lineHeight: 1.04 as number,
   theme: 'xterm' as TerminalTheme,
   scrollback: 3000 as number,
-  clearAfterSend: false as boolean,
+  clearAfterSend: true as boolean,
   confirmMultilinePaste: true as boolean, // 仅影响单个终端的原文粘贴
   copyOnSelect: false as boolean, // 选中终端文字后自动写入剪贴板
   keyBindings: Object.freeze({}) as KeyBindings, // 用户键位层，缺省为空表示全部沿用默认
@@ -253,7 +253,8 @@ export const usePreferences = defineStore('preferences', {
     aiTimeout: state => validAITimeout(state.saved.aiTimeout) ? state.saved.aiTimeout : 30,
     composeScope: (state): Scope => isScope(state.saved.composeScope) ? state.saved.composeScope : 'current',
     prompt: state => (key: Prompt) => state.saved[key] !== false,
-    sharedDraft: state => state.saved.sharedDraft === true,
+    // 缺省使用窗口级草稿，仅在明确关闭时按会话隔离。
+    sharedDraft: state => state.saved.sharedDraft !== false,
     // 缺省高度交给响应式样式决定。
     composeHeight: state => validHeight(state.saved.composeHeight) ? state.saved.composeHeight : undefined,
     // 旧版没有命令字段。损坏数据不注册任何快捷键。

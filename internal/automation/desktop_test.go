@@ -128,6 +128,10 @@ func TestDesktopCRUD(t *testing.T) {
 	expect(t, call("update_settings", result{"revision": 6, "patch": result{"fontSize": 19, "lineHeight": 1.15, "theme": "paper", "uiStyle": "dark"}}), "ok", true)
 	settings := call("get_settings", result{})
 	expect(t, settings, "revision", float64(7))
+	// MCP 返回的缺省清空行为必须与撰写窗格保持一致。
+	if settings["settings"].(map[string]any)["clearAfterSend"] != true {
+		t.Fatal("clearAfterSend default")
+	}
 	raw, _ := json.Marshal(settings)
 	if strings.Contains(string(raw), "private") || store.Load().Global["unrelated"] != "private" {
 		t.Fatal("unrelated settings")

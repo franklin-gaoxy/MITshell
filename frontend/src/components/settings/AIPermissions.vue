@@ -11,6 +11,7 @@ const choices = computed(() => [...profiles.value, ...rules.value.rules.map(r =>
 const selected = ref<Target>()
 const override = computed(() => !!selected.value && rules.value.rules.some(r => same(r.target, selected.value!)))
 const current = computed(() => selected.value ? rights(rules.value, selected.value) : rules.value.defaults)
+// 所有权限仅写入设置草稿，点击确定后才通知服务。
 function save(p: Permissions) {
   if (prefs.draft) prefs.draft.aiPermissions = p
 }
@@ -18,6 +19,7 @@ function save(p: Permissions) {
 function update(change: Partial<Rights>) {
   const value = { ...current.value, ...change }
   if (value.share !== 'write') value.continuous = false
+  if (change === blocked) delete value.commands
   save(selected.value ? setRule(rules.value, selected.value, value) : { ...rules.value, defaults: value })
 }
 function inherit() {
@@ -48,8 +50,8 @@ onMounted(refresh)
   <fieldset class="ai-rules">
     <legend>授权范围</legend>
     <label>会话目录与偏好
-      <select aria-label="会话目录与偏好" :value="rules.catalog" @change="save({ ...rules, catalog: ($event.target as HTMLSelectElement).value as Permissions['catalog'] })">
-        <option value="off">禁止访问</option><option value="read">只读</option><option value="write">按 MCP 启动参数</option>
+      <select aria-label="会话目录与偏好" :value="rules.catalog === 'write' ? 'read' : rules.catalog" @change="save({ ...rules, catalog: ($event.target as HTMLSelectElement).value as Permissions['catalog'] })">
+        <option value="off">禁止访问</option><option value="read">只读</option><option value="ask">允许修改，每次确认</option>
       </select>
     </label>
     <label>会话
@@ -77,7 +79,16 @@ onMounted(refresh)
     <label><input type="checkbox" :checked="current.close" @change="update({ close: !current.close })">允许请求关闭读写标签（逐次确认）</label>
     <label><input type="checkbox" :checked="current.saved" @change="update({ saved: !current.saved })">允许复用保存的登录方式（含打开标签）</label>
     <label><input type="checkbox" :checked="current.independent" @change="update({ independent: !current.independent })">允许独立 SSH 连接与执行</label>
-    <small>独立 SSH 还需本机策略授权。共享读写允许任意单行命令，须在每个新标签单独开启。关闭桌面接入不会关闭独立 SSH。</small>
+    <template v-if="selected">
+      <label for="ssh-commands">后台 SSH 允许的命令（每行一条，逐字匹配）</label>
+      <textarea id="ssh-commands" aria-label="后台 SSH 允许的命令" rows="4" maxlength="16384"
+        spellcheck="false" placeholder="留空禁止后台连接。例如仅允许查看运行时间，可填 uptime"
+        :value="current.commands ?? ''" @input="update({ commands: ($event.target as HTMLTextAreaElement).value })" />
+      <small v-if="!current.independent || !current.saved">要启用后台连接，请同时允许独立 SSH 和复用保存的登录方式。</small>
+      <small>命令保存在本机设置中，AI 可查询获准的命令。请勿填写密码、密钥或令牌。首次使用前请在桌面登录并确认主机指纹。</small>
+    </template>
+    <small v-else>在上方选择具体会话后填写允许的命令。未配置命令的会话禁止后台连接。</small>
+    <small>关闭桌面接入不会关闭后台 SSH。共享读写允许任意单行命令，须在每个新标签单独开启。</small>
     <div class="buttons">
       <button v-if="selected" :disabled="!override" @click="inherit">恢复继承</button>
       <button v-if="selected" @click="update(blocked)">禁止此会话</button>
@@ -104,6 +115,7 @@ onMounted(refresh)
 <style scoped>
 .ai-rules label { display: flex; align-items: center; gap: 6px; margin: 5px 0; min-width: 0 }
 .ai-rules label select[aria-label] { flex: 1; min-width: 0; margin-left: auto; max-width: 70% }
+.ai-rules textarea { width: 100%; resize: vertical; min-height: 68px; padding: var(--gap); color: var(--text); background: var(--paper); border: 1px solid var(--edge); font: inherit; user-select: text }
 .ai-rules small { display: block; color: var(--text); opacity: .82; line-height: 1.5 }
 .ai-rules .buttons { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 }
 .ai-log .grid { max-height: 210px; margin-top: 6px; overflow: auto; background: var(--paper); user-select: text }

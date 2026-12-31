@@ -6,6 +6,7 @@ import { profilesError, type Profile } from '../../core/ssh'
 import Icon from './Icon.vue'
 const props = defineProps<{
   properties?: boolean
+  terminal?: boolean
   x: number; y: number; items: (Action | null)[]
   hint: (action: Action) => string
   disabled: (action: Action) => boolean
@@ -34,6 +35,11 @@ const saved = computed(() => {
 })
 const folder = ref<HTMLButtonElement>()
 const submenu = ref<HTMLElement>()
+const subActions: Record<string, (Action | null)[]> = {
+  logs: ['log-start', 'log-stop', 'log-pause', 'log-resume', null, 'log-dir', 'log-file'],
+  'clear-screen': ['clear-screen', 'clear-history', 'clear-all'],
+}
+const terminalLabels: Partial<Record<Action, string>> = { disconnect: '断开', reconnect: '重连' }
 // 子菜单贴合父项，靠近屏幕右侧时向左展开。
 async function expand(button: HTMLButtonElement, focus = false) {
   folder.value = button
@@ -44,7 +50,7 @@ async function expand(button: HTMLButtonElement, focus = false) {
   const left = box.right + el.offsetWidth <= innerWidth ? box.right - 1 : box.left - el.offsetWidth + 1
   el.style.left = Math.max(0, left) + 'px'
   el.style.top = Math.max(0, Math.min(button.getBoundingClientRect().top, innerHeight - el.offsetHeight)) + 'px'
-  if (focus) el.querySelector('button')?.focus()
+  if (focus) el.querySelector<HTMLButtonElement>('button:enabled')?.focus()
 }
 // C / D 选择当前和默认属性；左右键进入、退出分组。
 function propertyKey(key: string) {
@@ -53,7 +59,7 @@ function propertyKey(key: string) {
   else if ((key === 'ArrowLeft' || key === 'Escape') && folder.value) {
     folder.value.focus()
     folder.value = undefined
-  } else if (key.toLowerCase() === 'c' || key.toLowerCase() === 'd') {
+  } else if (props.properties && (key.toLowerCase() === 'c' || key.toLowerCase() === 'd')) {
     const action = key.toLowerCase() === 'c' ? 'session-properties' : 'default-properties'
     if (!props.disabled(action)) emit('select', action)
   } else return false
@@ -86,9 +92,15 @@ defineExpose({ navigate, propertyKey })
       <hr v-if="!action" />
       <button v-else-if="properties" role="menuitem" :disabled="disabled(action)" @pointerenter="folder = undefined"
         @focus="folder = undefined" @click="emit('select', action)"><i></i>{{ labels[action] }}</button>
-      <button v-else role="menuitem" :disabled="disabled(action)" @click="emit('select', action)">
+      <button v-else-if="terminal && subActions[action]" role="menuitem" aria-haspopup="menu"
+        :aria-expanded="folder?.dataset.folder === action" :data-folder="action"
+        @pointerenter="expand($event.currentTarget as HTMLButtonElement)" @focus="folder = undefined"
+        @click="expand($event.currentTarget as HTMLButtonElement, true)">
+        <i><Icon :name="action" /></i>{{ action === 'logs' ? '日志' : '清屏' }}<span><Icon name="next" /></span>
+      </button>
+      <button v-else @pointerenter="folder = undefined" @focus="folder = undefined" role="menuitem" :disabled="disabled(action)" @click="emit('select', action)">
         <i :class="{ checked: pressed(action) }"><Icon :name="pressed(action) ? 'check' : action" /></i>
-        {{ actions[action].label }}
+        {{ terminal ? terminalLabels[action] ?? actions[action].label : actions[action].label }}
         <span>{{ hint(action) }}</span>
       </button>
     </template>
@@ -103,6 +115,12 @@ defineExpose({ navigate, propertyKey })
       @pointerenter="folder = undefined" @focus="folder = undefined" @click="emit('select', 'session-properties', p)">
       <i></i><b>{{ p.name }}</b>
     </button>
+  </div>
+  <div v-if="terminal && folder" class="dropdown" role="menu" ref="submenu" @mousedown.prevent @contextmenu.prevent>
+    <template v-for="(a, index) in subActions[folder.dataset.folder!]" :key="index">
+      <hr v-if="!a" />
+      <button v-else role="menuitem" :disabled="disabled(a)" @click="emit('select', a)"><i />{{ actions[a].label }}</button>
+    </template>
   </div>
   <div v-if="properties && folder" class="dropdown property-menu" role="menu" ref="submenu" @mousedown.prevent @contextmenu.prevent>
     <button v-for="p in saved.groups.get(folder.dataset.folder!)" :key="p.name" role="menuitem" :title="p.name"

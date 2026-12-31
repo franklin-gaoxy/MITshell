@@ -2,7 +2,7 @@ import type { AIState, AIEvent } from '../core/aiPolicy'
 import type { Transport, Input, Receipt } from '../core/send'
 import type { PreferencesPort } from '../core/settings'
 import type { SSHPort } from '../core/ssh'
-import type { FilePort, ProgressListener } from '../core/files'
+import type { FilePort, ProgressListener } from '../components/transfer/files'
 import type { LogPort } from '../core/logging'
 import type { KeyChange, SecretPort } from '../core/secrets'
 

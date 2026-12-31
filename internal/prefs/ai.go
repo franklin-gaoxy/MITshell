@@ -6,6 +6,8 @@ import (
 	"errors"
 	"os"
 	"slices"
+	"strings"
+	"unicode/utf16"
 )
 
 // 权限只由桌面设置维护。规则与完整端点绑定，不能按同名会话迁移。
@@ -15,6 +17,7 @@ type AIRights struct {
 	Continuous  bool   `json:"continuous"`
 	Share       string `json:"share"`
 	Independent bool   `json:"independent"`
+	Commands    string `json:"commands,omitempty"`
 	Saved       bool   `json:"saved"`
 }
 type AITarget struct {
@@ -43,9 +46,15 @@ func (p AIPermissions) For(t AITarget) AIRights {
 	return p.Defaults
 }
 
+// Commands 只允许在单个目标上设置，每行是一条完整命令，不展开通配符。
 func validRights(v AIRights) bool {
+	if len(utf16.Encode([]rune(v.Commands))) > 16384 || strings.ContainsAny(v.Commands, "\r\x00") {
+		return false
+	}
 	return slices.Contains([]string{"deny", "ask", "allow"}, v.Open) && slices.Contains([]string{"off", "read", "write"}, v.Share)
 }
+
+// Permissions 校验全局限制和目标绑定，旧 write 值不会自动获得新服务的写权限。
 func Permissions(global map[string]any) (AIPermissions, error) {
 	value, ok := global["aiPermissions"]
 	if !ok {
@@ -56,7 +65,7 @@ func Permissions(global map[string]any) (AIPermissions, error) {
 	raw, err := json.Marshal(value)
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
-	if err != nil || d.Decode(&p) != nil || p.Rules == nil || !validRights(p.Defaults) || p.Defaults.Open == "allow" || !slices.Contains([]string{"off", "read", "write"}, p.Catalog) {
+	if err != nil || d.Decode(&p) != nil || p.Rules == nil || !validRights(p.Defaults) || p.Defaults.Open == "allow" || p.Defaults.Commands != "" || !slices.Contains([]string{"off", "read", "write", "ask"}, p.Catalog) {
 		return AIPermissions{}, bad
 	}
 	seen := map[AITarget]bool{}

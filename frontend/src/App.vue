@@ -12,7 +12,7 @@ import ToolBar from './components/layout/ToolBar.vue'
 import AddressBar from './components/layout/AddressBar.vue'
 import AISharing from './components/terminal/AISharing.vue'
 import StatusBar from './components/layout/StatusBar.vue'
-import FileDialog from './components/session/FileDialog.vue'
+import FileDialog from './components/transfer/FileDialog.vue'
 import LogDialog from './components/session/LogDialog.vue'
 import KeyManager from './components/session/KeyManager.vue'
 import SSHManager from './components/session/SSHManager.vue'
@@ -84,7 +84,7 @@ const { ai, toggleHeader, fileTarget, keyManager, highlights, highlightError, br
       {{ status }}<button title="关闭提示" @click="status = ''">确定</button>
     </div>
     <CommandMenu v-if="popup" ref="menu" v-bind="controls" :x="popup.x" :y="popup.y"
-      :properties="popup.properties" :items="popup.items" @select="select" />
+      :terminal="popup.terminal" :properties="popup.properties" :items="popup.items" @select="select" />
     <CommandManager v-if="commands.panel === 'manager'" :initial="commands.group" :error="commands.error"
       @save="commands.saveGroups" @cancel="commands.panel = undefined" />
     <HistoryDialog v-if="commands.panel === 'history'" :entries="commands.entries" :private-mode="commands.privateMode"

@@ -4,6 +4,8 @@ export type Focus = 'terminal' | 'composer' | 'field' | 'dialog'
 export type Action = `tab-${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10}` | 'copy' | 'paste' | 'submit' | 'fullscreen' | 'split' | 'settings'
   | 'new-tab' | 'dup-tab' | 'close-tab' | 'split-down' | 'merge' | 'new-window'
   | 'split-right' | 'quick-bar' | 'compose-pane' | 'about' | 'quit'
+  | 'log-start' | 'log-stop' | 'log-pause' | 'log-resume' | 'log-dir' | 'log-file'
+  | 'screen-select' | 'clear-screen' | 'clear-history' | 'clear-all'
   | 'files' | 'logs' | 'find' | 'display' | 'ssh' | 'disconnect' | 'reconnect' | 'session-properties' | 'default-properties' | 'toolbar' | 'address' | 'status' | 'mouse' | 'keys'
   | 'style-default' | 'style-light' | 'style-dark' | 'style-xshell' | 'style-custom' | 'style-edit' | 'style-import'
   | 'manage-keys' | 'highlights' | 'manage-commands' | 'history' | 'send-selection' | 'send-to'
@@ -69,6 +71,16 @@ export const actionTable: readonly ActionDef[] = [
   { id: 'style-import', label: '导入风格…', hint: '', bindings: [] },
   { id: 'about', label: '关于 MITshell', hint: '', bindings: [] },
   { id: 'files', label: '文件传输（SFTP）…', hint: '', bindings: [] },
+  { id: 'log-start', label: '开始记录', hint: '', bindings: [] },
+  { id: 'log-stop', label: '停止记录', hint: '', bindings: [] },
+  { id: 'log-pause', label: '暂停', hint: '', bindings: [] },
+  { id: 'log-resume', label: '继续', hint: '', bindings: [] },
+  { id: 'log-dir', label: '打开日志文件夹', hint: '', bindings: [] },
+  { id: 'log-file', label: '打开日志文件', hint: '', bindings: [] },
+  { id: 'screen-select', label: '屏幕全选', hint: '', bindings: [] },
+  { id: 'clear-screen', label: '清屏', hint: '', bindings: [] },
+  { id: 'clear-history', label: '清除滚动缓冲区', hint: '', bindings: [] },
+  { id: 'clear-all', label: '清除屏幕和滚动缓冲区', hint: '', bindings: [] },
   { id: 'logs', label: '会话日志…', hint: '', bindings: [] },
   { id: 'display', label: '当前终端显示…', hint: '', bindings: [] },
   { id: 'ssh', label: 'SSH 会话管理器…', hint: '', bindings: [] },

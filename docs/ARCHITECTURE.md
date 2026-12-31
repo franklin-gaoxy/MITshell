@@ -18,11 +18,13 @@ core/delivery.ts → core/send.ts →  Transport.send(Input)  →  Receipt
 
 ## SFTP 通道
 
-files 动作通过 useShell 锁定当前运行 ID，FileDialog 仅调用 FilePort。桌面 Bridge 的 ListRemote、TransferFile、TransferFolder、ChangeRemote、BatchRemote、CancelTransfer 共用窗口级 transferSlot，原生文件选择器决定本地路径。文件字节不经过 WebView、命令分发、终端编码和日志。进度事件 sftp-progress 只带会话 ID 和字节计数。
+files 动作锁定原会话。FileDialog 通过 FilePort 调用 transfer_desktop.go，普通传输和创建工作副本共用窗口级 transferSlot。Gate 在分块边界等待恢复，取消上下文也能解除等待。LocalView 接受主目录、用户输入的本机绝对路径、原生目录选择结果和已列出的子目录。前端可展示本地目录路径，双栏传输只提交浏览令牌和单项名称。宿主复查目录、会话、类型和文件身份。文件字节不经过 WebView、命令分发或终端日志。双栏 sftp-progress 带会话、已传字节、总字节和任务 ID。
 
-internal/session/transfer.go 的 withFiles 在已认证 ssh.Client 上为每次操作打开独立子通道，使用 github.com/pkg/sftp。传输分块核对长度和关闭结果，先写随机 .part，成功后改名。远端使用普通 SFTP Rename，本地 Windows 用 MoveFile，均禁止覆盖。用户取消或断线可能留下临时文件。MCP 未新增文件权限。
+internal/transfer/transfer.go 的 withFiles 在已认证 ssh.Client 上为每次操作打开独立子通道，使用 github.com/pkg/sftp。传输分块核对长度和关闭结果，先写随机 .part，成功后改名。远端使用普通 SFTP Rename，本地 Windows 用 MoveFile，均禁止覆盖。用户取消或断线可能留下临时文件。MCP 未新增文件权限。
 
-useFileSelection 按名称和锚点管理选区。FileDialog 提交当前目录和名称、类型快照，file_batch.go 在同一个 SFTP 通道内检查路径和类型，复用单项下载、目录传输和移动实现。删除要求 confirmed，递归时使用 Lstat，遇到子链接只删链接。按项汇总完成数、失败原因和取消状态，部分完成不自动重试。
+远程编辑由 editor_desktop.go 在原会话下独立监听，编辑器由宿主解析，前端只传预设标识，不接受命令文本。internal/transfer/editor.go 记录 SHA-256、修改时间、权限和属主。回传先独占写入同目录临时文件并校验，复核原件，移动原件到随机备份并再核对后用普通 Rename 发布。失败时尝试恢复，目标被重新创建时禁止覆盖。发布涉及多次远程操作，原路径会短暂无文件。SFTP 无跨客户端事务锁，断线可能留下 .part 和 .part.original，需核对后恢复。避免用于持续写入、硬链接或依赖扩展属性的文件。
+
+两栏各自用 useFileSelection 管理选区。useDualTransfer 冻结目录和项目顺序，useTransferQueue 管理计时、进度和取消。单次只操作一项。FileDialog 提交当前目录和名称、类型快照，file_batch.go 在同一个 SFTP 通道内检查路径和类型，复用单项下载、目录传输和移动实现。删除要求 confirmed，递归时使用 Lstat，遇到子链接只删链接。按项汇总完成数、失败原因和取消状态，部分完成不自动重试。
 
 folders.go 中 TransferFolder 每次任务只开一个 SFTP 通道，预先枚举相对路径、检查名称并计算字节总数。本机使用 os.Root 限定递归范围，逐个复制普通文件，复用传输缓冲区。目录以随机 .part 名称写入，完成后才改名。file_actions.go 中 ChangeRemote 仅接受 mkdir、rename 和 move，移动目标先规范化，再排除重名、自身或后代目录。
 
@@ -34,7 +36,7 @@ folders.go 中 TransferFolder 每次任务只开一个 SFTP 通道，预先枚�
 | 宿主 | createHost 提供 transport、name、fullscreen | 单列 WindowPort、ClipboardPort 与管理独立窗口的能力标记 |
 | 设置 | resolveSettings 和 PreferencesPort.load/save | 按 profileId 读写覆盖项 |
 | 连接 | 预览初始两个 ID，新增会话使用递增 ID | SessionPort.open/duplicate/resize/close/subscribe，输出流与回执分离 |
-| [AI 自动化](AI_TOOLS.md) | 本地 MCP stdio → internal/automation.Service → prefs.Store 或独立 SSH exec，无需 WebView | 配置共用 revision 和文件锁。桌面在线元数据由 active 目录下的临时文件及进程锁标识。独立 SSH 默认用 known_hosts，saved 模式复用 GUI 的凭据与主机指纹 |
+| [AI 自动化](AI_TOOLS.md) | [本地 MCP 入口](../mcp/main.go) → [工具注册](../mcp/server/server.go) → [Service.invoke](../internal/automation/dispatch.go) → prefs.Store 或独立 SSH exec，无需 WebView | 配置共用 revision 和文件锁。桌面在线元数据由 active 目录下的临时文件及进程锁标识。无参数模式独立 SSH 复用 GUI 的凭据与主机指纹 |
 | 敏感数据 | 无凭据 | 仅后端持凭据，前端接触凭据引用和授权结果 |
 
 切换步骤为实现等价的输入、输出、错误和窗口行为，注册到 createHost，跑共享样例及路由测试，再做单窗与两窗冒烟。只有宿主适配器和构建入口可依赖具体绑定。真实桌面桥不可用时，正式版须明确报错，禁止自动把真实连接伪装成回显。前端 fixtures 和 Go Echo 仅在离线测试中加载。
@@ -43,7 +45,7 @@ folders.go 中 TransferFolder 每次任务只开一个 SFTP 通道，预先枚�
 
 - 每个窗口一个 useCommands，维护一次性选择与内存历史。ComposePane 保留每个会话及共享文档的 EditorState，快照中的原文、选区与目标在确认期间固定。只有保存的会话属性、命令定义与界面偏好进入 PreferencesPort。createDelivery 包装统一队列，在发出与接收时检查存活，逐目标核对回执。
 
-- profileId 是保存的连接配置。另存仅复制非敏感配置和用户明确允许的引用。sessionId 是一次独立运行的会话。复制当前会话打开新 Shell，独立光标、日志、转码器、草稿与滚动记录。
+- profileId 是保存的连接配置。另存仅复制非敏感配置和用户明确允许的引用。sessionId 是一次独立运行的会话。复制当前会话打开新 Shell，独立光标、日志、转码器与滚动记录。撰写默认共用窗口级文档，关闭共享后按会话保存独立的内存草稿。
 - windowId 表示系统顶层窗口，paneId 表示分屏区域。每个区域有一组标签和活动标签。每个终端只由一个区域持有。移动标签迁移所属关系，不重新连接。焦点从编辑器切到菜单时保留最近的终端目标。用 Session.pane 表示窗格位置，groups 派生组内标签，panes 保存各格的可见会话 ID。位置仅用于布局。SplitPane 按运行会话 ID 保留外层节点，TerminalTabs 可随显示状态切换，TerminalView 仅在关闭会话或窗口时释放。
 - 每个连接代次有独立标识。断线或关闭后，停止接收新输入，取消未确认请求，清理监听、计时器、流、文件和终端；旧代次到达的输出直接丢弃。共享连接仅最后一个通道关闭时释放。
 - 全屏只是展示状态。层级按窗口 → 拆分树 → 窗格 → 标签 → 运行会话组织，不能用布尔 split 长期代替布局树。持久化仅保存布局和配置引用，启动后不得自动重放命令。
@@ -62,7 +64,7 @@ session.Manager 在每个连接上仅允许一个 Read，最多 32 KiB。xterm �
 
 撰写跨窗口路由由 [internal/compose](../internal/compose/hub.go) 负责。每进程一个本机命名管道，限制当前用户，双方核对进程、Windows 会话、用户与可执行文件路径。活动文件仅补充进程号与临时会话 ID，不写正文。MCP 不能使用撰写通道，来自其他窗口的撰写输入会先通知目标窗口暂停 AI。见[发送协议](PROTOCOL.md)。
 
-`internal/prefs/ai.go` 定义桌面权限，独立 SSH 将其与本机策略取交集。共享终端每次请求通过独立只读快照检查权限和默认超时，避免改动设置编辑器的版本号。`useAI.ts` 在启动时检查持续许可，按策略变化中断超出授权的 `SharedTask` 并撤销共享，长轮询返回前再次核对原共享对象。`internal/prefs/audit.go` 只接收动作代号、结果和需要计算指纹的引用，使用跨进程文件锁串行写入。MCP 端记录调用，桌面端补充共享状态、接管和任务结束事件。
+`internal/prefs/ai.go` 定义桌面权限，MCP 入口使用 FromSettings，按具体会话和逐行命令生成后台授权。配置变更必须通过人工确认和版本检查。旧授权文件不会授予新权限。共享终端每次请求通过独立只读快照检查权限和默认超时，避免改动设置编辑器的版本号。`useAI.ts` 在启动时检查持续许可，按策略变化中断超出授权的 `SharedTask` 并撤销共享，长轮询返回前再次核对原共享对象。`internal/prefs/audit.go` 只接收动作代号、结果和需要计算指纹的引用，使用跨进程文件锁串行写入。MCP 端记录调用，桌面端补充共享状态、接管和任务结束事件。
 
 共享终端通过独立的 Windows 命名管道工作。`internal/compose/control_windows.go` 检查用户、登录会话及同目录程序，`control_desktop.go` 以一次性请求号将请求交到拥有该终端的 WebView。`useAI.ts` 校验开关、标签权限、客户端、人工输入和连接状态，`useSSH.ts` 将唯一 PTY 读取流同时提供给 xterm 和 `aiTerminal.ts`。后者解析本次命令的随机 OSC 标记，分别缓存终端增量和命令输出。共享执行经原发送队列绑定单个连接 ID，禁止广播和重试。
 

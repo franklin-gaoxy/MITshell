@@ -141,13 +141,20 @@ export function useShell() {
     switch (action) {
       case 'logs': case 'display': case 'find': case 'dup-tab': case 'close-tab':
       case 'compose-pane': case 'fullscreen': case 'history': return !ws.session(id)
-      case 'files': case 'paste': return !ws.session(id)?.connected
+      case 'paste': return !ws.session(id)?.connected || (!!menus.popup.value?.terminal && !pasteAvailable.value)
+      case 'files': return !ws.session(id)?.connected
+      case 'log-start': return logs.busy || !ws.session(id)?.connected || !!ws.session(id)?.log
+      case 'log-stop': return logs.busy || !ws.session(id)?.log
+      case 'log-pause': return logs.busy || !ws.session(id)?.log || !!ws.session(id)?.log?.paused
+      case 'log-resume': return logs.busy || !ws.session(id)?.log?.paused
+      case 'log-dir': return logs.busy
+      case 'log-file': return logs.busy || !ws.session(id)?.connected || !ws.session(id)?.hasLog
       case 'disconnect': return !ws.session(id)?.connected
       case 'reconnect': return ws.session(id)?.connected !== false || !!ws.session(id)?.pending
       case 'session-properties': return prefs.saving || !ws.session(id) || !!ws.session(id)?.pending
       case 'default-properties': return prefs.saving
       case 'new-tab': case 'ssh': return prefs.saving
-      case 'copy': return !selected.value
+      case 'copy': return !selected.value || !terms.get(id)?.hasSelection()
       case 'submit': return !canCompose() || !bars.compose || !ws.draftText
       case 'send-to': return !bars.compose || !ws.draftText
       case 'send-selection': return !canCompose() || !bars.compose || !composer.value?.selected
@@ -275,13 +282,23 @@ export function useShell() {
       await send(id, { source: 'paste', text })
     }
   }
+  const pasteAvailable = ref(false)
   // 依据右键设置决定菜单或粘贴行为。
   function context(e: MouseEvent, id: Id) {
     const mode = prefs.preview.rightClick
     if (mode === 'none') return
     activate(id)
     if (mode === 'paste' && !e.shiftKey) void run('paste', id)
-    else menus.openContext(e, id, ['copy', 'paste'])
+    else {
+      sync(id)
+      pasteAvailable.value = false
+      menus.openContext(e, id, ['logs', null, 'disconnect', 'reconnect', null, 'copy', 'paste', 'screen-select', null, 'clear-screen'], true)
+      const popup = menus.popup.value
+      // 探测结果仅用来决定可用性，粘贴仍走原有读取和确认流程。
+      void navigator.clipboard?.readText?.().then(text => {
+        if (menus.popup.value === popup) pasteAvailable.value = text.length > 0
+      }).catch(() => { /* 不可读时保留禁用态 */ })
+    }
   }
 
   let switching = false
@@ -348,6 +365,24 @@ export function useShell() {
         case 'default-properties': return ssh.properties(id, true)
         case 'toolbar': case 'address': case 'status': bars[action] = !bars[action]; return
         case 'files': fileTarget.value = id; return
+        case 'log-start': case 'log-stop': case 'log-pause': case 'log-resume': case 'log-dir': case 'log-file':
+          return await logs.quick(id, action)
+        case 'screen-select': {
+          const term = terms.get(id)
+          if (term) {
+            const top = term.buffer.active.viewportY
+            term.selectLines(top, top + term.rows - 1)
+            sync(id)
+          }
+          return
+        }
+        // xterm 本地显示操作，不向 SSH 输入流发送控制序列。
+        case 'clear-screen': case 'clear-history': case 'clear-all': {
+          const term = terms.get(id)
+          term?.clearSelection()
+          term?.write((action === 'clear-screen' ? '' : '\x1b[3J') + (action === 'clear-history' ? '' : '\x1b[2J\x1b[H'))
+          return
+        }
         case 'logs': return logs.open(id)
         case 'ssh': return ssh.open(id)
         case 'disconnect': return ssh.disconnect(id)

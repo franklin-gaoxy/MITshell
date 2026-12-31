@@ -15,15 +15,15 @@ import (
 	"time"
 	"unicode/utf16"
 
-	"mitshell/contracts"
 	"mitshell/internal/prefs"
 	"mitshell/internal/secrets"
+	"mitshell/mcp/contracts"
 )
 
-// Desktop uses the same revisioned store as the GUI. Remote grants are never
-// part of the writable settings document.
+// Desktop 与 GUI 共用带版本号的配置。MCP 的设置补丁无法写入授权字段。
 type Desktop struct {
 	Settings, Policy string
+	FromSettings     bool
 	Secrets          *secrets.Store
 	Control          bool
 	Write            bool
@@ -52,6 +52,28 @@ func profileID(p map[string]any) string {
 	return hex.EncodeToString(h[:])
 }
 
+// settingsGrants 仅接受用户为具体端点保存的非空命令表。空行被忽略，其余字符逐字匹配。
+func (c *catalog) settingsGrants() {
+	c.rules = make(map[string]profile)
+	c.policyOK = true
+	for id, p := range c.byID {
+		rights := c.rights(p)
+		if !rights.Independent || !rights.Saved || rights.Commands == "" {
+			continue
+		}
+		var commands []string
+		for _, cmd := range strings.Split(rights.Commands, "\n") {
+			if strings.TrimSpace(cmd) != "" {
+				commands = append(commands, cmd)
+			}
+		}
+		if len(commands) > 0 {
+			c.rules[id] = profile{ProfileID: id, AuthMode: "saved", AllowedCommands: commands}
+		}
+	}
+}
+
+// snapshot 在每次请求和存活连接复核时读取最新设置，读取失败拒绝访问。
 func (d *Desktop) snapshot() (*catalog, string) {
 	c := &catalog{store: prefs.NewDirectoryStore(d.Settings), byID: map[string]map[string]any{}}
 	data := c.store.Load()
@@ -81,6 +103,12 @@ func (d *Desktop) snapshot() (*catalog, string) {
 			c.byID[profileID(p)] = p
 			c.items = append(c.items, p)
 		}
+	}
+	if d.FromSettings {
+		// 历史 write 表示遵循启动参数，不能直接解释为用户同意写入。
+		c.canWrite = d.Write && permissions.Catalog == "ask" && d.Confirm != nil
+		c.settingsGrants()
+		return c, ""
 	}
 	c.rules, c.policyOK = readPolicy(d.Policy)
 	for id, p := range c.byID {
@@ -145,7 +173,7 @@ var checks = func() map[string]func([]byte) bool {
 	}
 	out := map[string]func([]byte) bool{}
 	for _, t := range spec.Tools {
-		out[t.Name] = validator(t.InputSchema)
+		out[t.Name] = contracts.Validator(t.InputSchema)
 	}
 	return out
 }()
@@ -255,7 +283,7 @@ func validSettings(p map[string]any) bool {
 	return true
 }
 func (c *catalog) settings() result {
-	defaults := result{"fontSize": 16, "fontFamily": "Consolas", "lineHeight": 1.04, "theme": "auto", "uiStyle": "default", "scrollback": 3000, "copyOnSelect": false, "clearAfterSend": false, "rightClick": "menu", "showSessionsOnStartup": true, "logging": result{"mode": "text", "folder": "默认", "prefix": "SSH", "sizeMiB": 10, "days": 0, "timestamp": true}}
+	defaults := result{"fontSize": 16, "fontFamily": "Consolas", "lineHeight": 1.04, "theme": "auto", "uiStyle": "default", "scrollback": 3000, "copyOnSelect": false, "clearAfterSend": true, "rightClick": "menu", "showSessionsOnStartup": true, "logging": result{"mode": "text", "folder": "默认", "prefix": "SSH", "sizeMiB": 10, "days": 0, "timestamp": true}}
 	for k := range defaults {
 		if value, ok := c.global[k]; ok && (validSettings(map[string]any{k: value}) || k == "uiStyle" && value == "custom") {
 			defaults[k] = value
@@ -264,6 +292,7 @@ func (c *catalog) settings() result {
 	return result{"ok": true, "settings": defaults, "revision": c.store.Revision(), "writable": c.canWrite}
 }
 
+// manage 只公开配置白名单，已授权命令仅由单个会话详情按需返回。
 func (d *Desktop) manage(ctx context.Context, c *catalog, tool string, a Args) result {
 	if c.permissions.Catalog == "off" {
 		return failure("DENIED")
@@ -284,6 +313,9 @@ func (d *Desktop) manage(ctx context.Context, c *catalog, tool string, a Args) r
 	}
 	if tool == "mitshell_get_profile" && index >= 0 {
 		r := c.describe(c.items[index])
+		if rule, ok := c.rules[a.ProfileID]; ok && d.FromSettings {
+			r["allowedCommands"] = rule.AllowedCommands
+		}
 		r["revision"] = rev
 		r["ok"] = true
 		return r

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createPinia } from 'pinia'
+import { EditorView } from '@codemirror/view'
 import { createApp, nextTick } from 'vue'
 import App from '../src/App.vue'
 import { useWorkspace } from '../src/core/workspace'
@@ -14,18 +15,19 @@ const host = vi.hoisted(() => ({
   directory: { DataDirectory: vi.fn(), PickDataDirectory: vi.fn(), SavePreferencesAt: vi.fn() },
   saveCatalog: vi.fn(), saveBatch: vi.fn(), titleTheme: vi.fn(), onLogFailure: () => vi.fn(),
   onAI: vi.fn(), replyAI: vi.fn(),
+  logs: { StartLog: vi.fn(), PauseLog: vi.fn(), StopLog: vi.fn() },
   transport: { send: vi.fn() },
-  files: { BatchRemote: vi.fn(), ListRemote: vi.fn(), TransferFile: vi.fn(), TransferFolder: vi.fn(), ChangeRemote: vi.fn(), CancelTransfer: vi.fn() },
+  files: { PauseTransfer: vi.fn(), EditRemote: vi.fn(), ListRemoteEdits: vi.fn(), StopRemoteEdit: vi.fn(), PickEditor: vi.fn(), ListLocal: vi.fn(), TransferItem: vi.fn(), BatchRemote: vi.fn(), ListRemote: vi.fn(), TransferFile: vi.fn(), TransferFolder: vi.fn(), ChangeRemote: vi.fn(), CancelTransfer: vi.fn() },
   onFileProgress: vi.fn(),
   preferences: { load: vi.fn(), save: vi.fn() },
   secrets: { LoadSecret: vi.fn(), SaveSecret: vi.fn(), DeleteSecret: vi.fn() },
-  ssh: { CloseSSH: vi.fn(), ConnectSSH: vi.fn() },
+  ssh: { ReadSSH: vi.fn(), ResizeSSH: vi.fn(), CloseSSH: vi.fn(), ConnectSSH: vi.fn() },
 }))
 vi.mock('../src/adapters/host', () => ({ createHost: () => host }))
 // 记录终端组件的事件入口，按需模拟输入，避免连接真实服务器。
 const terminalEvents = vi.hoisted(() => vi.fn())
 vi.mock('../src/components/terminal/TerminalView.vue', () => ({ default: {
-  template: '<article />', props: ['onRegister', 'onSend'],
+  template: '<article />', props: ['onRegister', 'onSend', 'onContext'],
   setup(props: unknown) { terminalEvents(props) },
 } }))
 const first = { name: '样例', host: 'one.invalid', user: 'test', port: 22, group: '' }
@@ -46,6 +48,7 @@ function button(selector: string) {
 // 每个用例独立挂载主窗口，模拟不同会话同名的情况。
 beforeEach(async () => {
   vi.clearAllMocks()
+  host.files.ListLocal.mockReset()
   saved = { showSessionsOnStartup: false, profiles: [first, other] }
   host.keys.ListKeys.mockResolvedValue([])
   host.saveCatalog.mockImplementation(/* 模拟凭据和设置共同提交 */ async value => { saved = value })
@@ -94,6 +97,185 @@ it('工具栏顺序、禁用提示和连接状态与当前终端同步', async (
   await settle()
   expect(root.querySelector('.ssh-login')?.textContent).toContain('重新连接')
 })
+
+// 后台命令只能绑定单个目标，目录写入需要重新明确授权。
+it('AI 权限兼容旧设置，逐会话保存后台命令并禁止默认命令', async () => {
+  const prefs = usePreferences()
+  const previous = { ...baseline, catalog: 'write' }
+  await prefs.update(host.preferences, { profiles: [first, other], aiPermissions: previous })
+  prefs.open()
+  await nextTick()
+  clickText('.categories', 'AI 与自动化')
+  await nextTick()
+  const catalog = root.querySelector<HTMLSelectElement>('[aria-label="会话目录与偏好"]')!
+  expect(catalog.value).toBe('read')
+  catalog.value = 'ask'
+  catalog.dispatchEvent(new Event('change'))
+  await nextTick()
+  expect(root.querySelector('#ssh-commands')).toBeNull()
+  const target = root.querySelector<HTMLSelectElement>('[aria-label="选择授权会话"]')!
+  target.selectedIndex = 1
+  target.dispatchEvent(new Event('change'))
+  await nextTick()
+  const box = root.querySelector<HTMLTextAreaElement>('#ssh-commands')!
+  box.value = 'uptime\nwhoami'
+  box.dispatchEvent(new Event('input'))
+  await nextTick()
+  clickText('.settings footer', '确定')
+  await settle()
+  expect(saved.aiPermissions).toMatchObject({ catalog: 'ask', rules: [{ rights: { commands: box.value } }] })
+  expect(rights(prefs.saved.aiPermissions as typeof baseline, other).commands).toBeUndefined()
+  expect(settingsError({ aiPermissions: { ...baseline, defaults: { ...baseline.defaults, commands: 'uptime' } } })).toContain('AI')
+})
+
+// 空剪贴板和无选区禁止粘贴、复制，子菜单动作不能发送远程指令。
+it('终端右键按会话控制日志和清屏', async () => {
+  const id = 'ssh-context'
+  useWorkspace().attach(id, first, '', false)
+  await nextTick()
+  const events = terminalEvents.mock.calls.at(-1)![0]
+  host.ssh.ReadSSH.mockReturnValueOnce(new Promise(() => {}))
+  const subscribe = () => ({ dispose: vi.fn() })
+  const term = { buffer: { active: { cursorX: 0, cursorY: 0, viewportY: 0 } }, cols: 80, rows: 24,
+    onResize: subscribe, onCursorMove: subscribe, focus: vi.fn(), hasSelection: () => false, write: vi.fn(), clearSelection: vi.fn() }
+  events.onRegister(id, term)
+  vi.spyOn(navigator.clipboard, 'readText').mockResolvedValue('')
+  host.logs.StartLog.mockResolvedValue('file')
+  async function open() {
+    events.onContext(new MouseEvent('contextmenu'), id)
+    await settle()
+  }
+  await open()
+  for (const label of ['复制', '粘贴']) {
+    const action = [...root.querySelectorAll<HTMLButtonElement>('.dropdown button')].find(b => b.textContent?.trim().startsWith(label))
+    expect(action?.disabled).toBe(true)
+  }
+  for (const label of ['开始记录', '暂停', '继续', '停止记录']) {
+    button('[data-folder="logs"]').click()
+    await settle()
+    clickText('.dropdown', label)
+    await settle()
+    await open()
+  }
+  expect(host.logs.PauseLog.mock.calls).toEqual([[id, true], [id, false]])
+  expect(host.logs.StopLog).toHaveBeenCalledWith(id)
+  button('[data-folder="clear-screen"]').click()
+  await settle()
+  clickText('.dropdown', '清除屏幕和滚动缓冲区')
+  expect(term.write).toHaveBeenCalledWith('\x1b[3J\x1b[2J\x1b[H')
+  expect(host.transport.send).not.toHaveBeenCalled()
+})
+
+// 地址栏确认新目录后才能传输，编辑始终绑定初始连接。
+it('输入本地路径，使用 VS Code 自动回传并在任务中停止', async () => {
+  useWorkspace().attach('ssh-edit', first, '', false)
+  const file = { name: 'demo.txt', directory: false, regular: true, size: 10, modified: 0 }
+  const job = { remote: '/work/demo.txt', local: 'demo.txt', auto: true, status: '等待保存' }
+  host.files.ListRemote.mockResolvedValue({ path: '/work', entries: [file] })
+  host.files.ListLocal.mockResolvedValue({ path: 'C:/work', token: 'v', parent: true, entries: [file] })
+  host.files.EditRemote.mockResolvedValue(job)
+  host.files.ListRemoteEdits.mockResolvedValueOnce([]).mockResolvedValue([job])
+  await nextTick()
+  button('[aria-label="文件上传与下载（SFTP）"]').click()
+  await settle()
+  const input = root.querySelector<HTMLInputElement>('.local-path input')!
+  input.value = 'D:/work'
+  input.dispatchEvent(new Event('input'))
+  input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+  await settle()
+  expect(host.files.ListLocal).toHaveBeenLastCalledWith('ssh-edit', 'v', 'path', 'D:/work')
+  await rightClick(button('.file-list button'))
+  clickText('.files .catalog-menu', '使用本地编辑器打开…')
+  await settle()
+  for (const choice of root.querySelectorAll<HTMLSelectElement>('.remote-editor select')) {
+    choice.selectedIndex = 1
+    choice.dispatchEvent(new Event('change'))
+  }
+  clickText('.remote-editor footer', '打开')
+  await settle()
+  expect(host.files.EditRemote).toHaveBeenCalledWith('ssh-edit', '/work', 'demo.txt', 'code', true)
+  clickText('.file-tools', '编辑任务…')
+  await settle()
+  clickText('.remote-editor', '停止同步')
+  await settle()
+  expect(host.files.StopRemoteEdit).toHaveBeenCalledWith('ssh-edit', job.remote)
+  expect(host.transport.send).not.toHaveBeenCalled()
+})
+
+// 双栏按目录快照传输，进度必须同时匹配会话和当前行，取消后不能继续下一项。
+it('双栏传输显示真实进度并隔离本地多选、会话和取消操作', async () => {
+  const ws = useWorkspace()
+  ws.attach('ssh-dual', first, '', false)
+  const file = { name: '说明.txt', directory: false, regular: true, size: 2048, modified: 0 }
+  const folder = { ...file, name: '文档', directory: true, regular: false }
+  const local = { path: 'C:\\Demo', token: 'view-1', parent: true, entries: [folder, file] }
+  host.files.ListRemote.mockResolvedValue({ path: '/work', entries: [file] })
+  host.files.ListLocal.mockResolvedValue(local)
+  let rejectUpload!: (reason: Error) => void
+  host.files.TransferItem.mockImplementationOnce(/* 让第一项持续运行以验证取消 */ () =>
+    new Promise((_, reject) => { rejectUpload = reject }))
+  await nextTick()
+  button('[aria-label="文件上传与下载（SFTP）"]').click()
+  await settle()
+  expect(host.files.ListLocal).toHaveBeenCalledWith('ssh-dual', '', 'home', '')
+  const row = button('.local-list button')
+  row.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'a', ctrlKey: true }))
+  await nextTick()
+  expect(root.querySelectorAll('.local-list [aria-pressed=true]')).toHaveLength(2)
+  expect(root.querySelectorAll('.file-list [aria-pressed=true]')).toHaveLength(0)
+  ws.attach('ssh-switch', other, 'ssh-dual', false)
+  clickText('.pane.local', '上传到远程 →')
+  await settle()
+  const job = host.files.TransferItem.mock.calls[0][1].job
+  expect(host.files.TransferItem).toHaveBeenCalledWith('ssh-dual', {
+    token: 'view-1', remote: '/work', name: '文档', folder: true, upload: true, job,
+  })
+  const progress = host.onFileProgress.mock.calls[0][0]
+  progress('ssh-dual', 512, 2048, job)
+  progress('ssh-switch', 1024, 2048, job)
+  progress('ssh-dual', 1536, 2048, 'stale')
+  await nextTick()
+  expect(root.querySelector('.queue tbody')?.textContent).toContain('等待中')
+  expect(root.querySelector('.meter span')?.textContent).toBe('25%')
+  await rightClick(button('.queue tbody tr'))
+  clickText('.queue .catalog-menu', '全部暂停')
+  await settle()
+  expect(host.files.PauseTransfer).toHaveBeenCalledWith('ssh-dual', true)
+  expect(root.querySelector('.queue tbody')?.textContent?.match(/已暂停/g)).toHaveLength(2)
+  await rightClick(button('.queue tbody tr'))
+  clickText('.queue .catalog-menu', '全部恢复')
+  await settle()
+  expect(host.files.PauseTransfer).toHaveBeenLastCalledWith('ssh-dual', false)
+  clickText('.files footer', '取消操作')
+  expect(host.files.CancelTransfer).toHaveBeenCalledWith('ssh-dual')
+  rejectUpload(new Error('已取消'))
+  await settle()
+  expect(host.files.TransferItem).toHaveBeenCalledTimes(1)
+  expect(root.querySelectorAll('.queue tbody tr')).toHaveLength(2)
+  expect(root.querySelector('.queue tbody')?.textContent).not.toContain('等待中')
+  host.files.TransferItem.mockResolvedValueOnce({ name: file.name, skipped: 0 })
+  button('.file-list button').dispatchEvent(new MouseEvent('dblclick'))
+  await settle()
+  expect(host.files.TransferItem).toHaveBeenLastCalledWith('ssh-dual', expect.objectContaining({
+    token: 'view-1', remote: '/work', name: file.name, folder: false, upload: false,
+  }))
+  expect(host.files.ListLocal).toHaveBeenLastCalledWith('ssh-dual', 'view-1', 'refresh', '')
+  expect(root.querySelector('.queue tbody tr:last-child')?.textContent).toContain('已完成')
+  host.files.TransferItem.mockResolvedValueOnce({ name: folder.name, skipped: 0 })
+  await rightClick(button('.queue tbody tr'))
+  clickText('.queue .catalog-menu', '重试')
+  await settle()
+  expect(host.files.TransferItem).toHaveBeenLastCalledWith('ssh-dual', expect.objectContaining({
+    name: folder.name, folder: true, upload: true, remote: '/work',
+  }))
+  await rightClick(button('.queue tbody tr'))
+  clickText('.queue .catalog-menu', '全部删除')
+  await settle()
+  expect(root.querySelectorAll('.queue tbody tr')).toHaveLength(0)
+  expect(host.files.BatchRemote).not.toHaveBeenCalled()
+  expect(host.transport.send).not.toHaveBeenCalled()
+})
+
 
 // 模拟文件选择器和远端目录，验证工具栏、目标锁定及路径编辑的保护。
 it('文件传输始终绑定打开窗口时的会话和已浏览的目录', async () => {
@@ -1026,6 +1208,55 @@ async function pasteFixture() {
   const paste = () => events.onSend(id, { source: 'paste', text })
   return { id, text, paste }
 }
+
+// 真实 CodeMirror 与模拟传输联动，区分窗口草稿和按发送时快照确定的目标。
+it('撰写默认跨标签共享，发送成功后清空，迟到回执不清除后续编辑', async () => {
+  const { id } = await pasteFixture()
+  const ws = useWorkspace()
+  button('.toolbar [aria-label="撰写窗格"]').click()
+  await settle()
+  const view = EditorView.findFromDOM(root.querySelector('.editor .cm-content')!)!
+  // happy-dom 在焦点内同步派发 selectionchange，先模拟点击标签移出焦点，避免重入编辑器。
+  view.contentDOM.blur()
+  // 占位字仅显示在空编辑器中，不能进入正文。
+  const hint = () => root.querySelector('.editor .cm-placeholder')?.textContent
+  expect(hint()).toBe('Enter 发送，Ctrl+Enter 换行')
+  expect(ws.draftText).toBe('')
+  view.dispatch(view.state.replaceSelection('共享内容'))
+  expect(hint()).toBeUndefined()
+  ws.attach('ssh-another', other, id, false)
+  await nextTick()
+  expect(ws.draftText).toBe('共享内容')
+  expect(view.state.doc.toString()).toBe('共享内容')
+  ws.focus(id)
+  // 将发送和回执分开，期间切换到另一个会话。
+  let finish!: () => void
+  host.transport.send.mockImplementationOnce(/* 延后本次回执 */ () => new Promise(resolve => {
+    finish = () => resolve({ sessionId: id, output: '' })
+  }))
+  view.contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+  await settle()
+  expect(host.transport.send).toHaveBeenCalledOnce()
+  expect(host.transport.send).toHaveBeenCalledWith({ version: 1, sessionId: id, source: 'composer', text: '共享内容\r' })
+  ws.focus('ssh-another')
+  finish()
+  await settle()
+  expect(ws.draftText).toBe('')
+  expect(hint()).toBe('Enter 发送，Ctrl+Enter 换行')
+  ws.focus(id)
+  await nextTick()
+  view.dispatch(view.state.replaceSelection('第一条'))
+  await nextTick()
+  button('.compose [aria-label="发送全文"]').click()
+  view.dispatch(view.state.replaceSelection('新内容'))
+  await settle()
+  expect(host.transport.send).toHaveBeenCalledTimes(2)
+  expect(ws.draftText).toBe('第一条新内容')
+  view.dispatch({ changes: { from: 0, to: view.state.doc.length } })
+  await usePreferences().update(host.preferences, { keyBindings: { submit: 'ctrl+g' } })
+  await settle()
+  expect(hint()).toBe('Ctrl+G 发送，Ctrl+Enter 换行')
+})
 
 it('多行粘贴仅勾选并发送后记住，重载后直发原文，设置可恢复确认', async () => {
   const { id, text, paste } = await pasteFixture()

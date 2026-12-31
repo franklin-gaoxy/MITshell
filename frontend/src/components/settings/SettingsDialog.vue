@@ -225,10 +225,10 @@ function listKey(e: KeyboardEvent, index: number) {
           <fieldset>
             <legend>撰写窗格</legend>
             <label class="row"><input type="checkbox" :checked="prefs.preview.clearAfterSend" @change="setClear">
-              全文发送全部成功后清空未改动的草稿</label>
-            <label class="row"><input type="checkbox" :checked="prefs.draft?.sharedDraft === true"
-              @change="toggleShared">本窗口各标签使用共享草稿</label>
-            <small>切换模式保留各自的文档与撤销记录，关闭窗口后丢弃。</small>
+              全文发送成功后清空草稿（保留新编辑的内容）</label>
+            <label class="row"><input type="checkbox" :checked="prefs.draft?.sharedDraft !== false"
+              @change="toggleShared">本窗口所有标签和分屏共用撰写草稿</label>
+            <small>共享草稿不改变发送范围。切换模式保留原草稿，关闭窗口后丢弃。</small>
           </fieldset>
         </template>
         <template v-else-if="page === 1">
@@ -255,6 +255,7 @@ function listKey(e: KeyboardEvent, index: number) {
         <template v-else-if="page === 5 && prefs.draft">
           <fieldset>
             <legend>本机 MCP 接入</legend>
+            <small>在 AI 客户端中选择 stdio，程序指向 mitshell-mcp.exe，参数留空。以下授权对使用本数据目录的客户端生效。</small>
             <label class="row"><input type="checkbox" v-model="prefs.draft.aiEnabled">允许 MCP 查看窗口列表和请求打开会话</label>
             <p>开启后，使用右下角的「AI 共享」为当前终端单独授权。新连接默认不共享。</p>
             <label class="row">共享命令默认超时
