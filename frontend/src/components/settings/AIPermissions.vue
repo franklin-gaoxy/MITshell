@@ -14,8 +14,10 @@ const current = computed(() => selected.value ? rights(rules.value, selected.val
 function save(p: Permissions) {
   if (prefs.draft) prefs.draft.aiPermissions = p
 }
+// 收紧共享范围时同时清除依赖读写的持续运行许可。
 function update(change: Partial<Rights>) {
   const value = { ...current.value, ...change }
+  if (value.share !== 'write') value.continuous = false
   save(selected.value ? setRule(rules.value, selected.value, value) : { ...rules.value, defaults: value })
 }
 function inherit() {
@@ -69,6 +71,9 @@ onMounted(refresh)
         <option value="off">禁止</option><option value="read">只读</option><option value="write">读写</option>
       </select>
     </label>
+    <label><input type="checkbox" aria-label="允许持续运行" :checked="current.continuous === true"
+      :disabled="current.share !== 'write'" @change="update({ continuous: !current.continuous })">允许持续运行（不设总时限）</label>
+    <small>仅对已授权读写的标签生效。关闭后会尝试中断持续任务并结束该标签的共享。</small>
     <label><input type="checkbox" :checked="current.close" @change="update({ close: !current.close })">允许请求关闭读写标签（逐次确认）</label>
     <label><input type="checkbox" :checked="current.saved" @change="update({ saved: !current.saved })">允许复用保存的登录方式（含打开标签）</label>
     <label><input type="checkbox" :checked="current.independent" @change="update({ independent: !current.independent })">允许独立 SSH 连接与执行</label>

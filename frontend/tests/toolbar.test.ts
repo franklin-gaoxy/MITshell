@@ -1218,6 +1218,71 @@ it('AI 权限按完整目标匹配，编辑可取消，全部撤销后恢复普�
   expect(prefs.draft!.aiPermissions).toEqual(disabled)
 })
 
+// 模拟第二个桌面窗口写回共享设置，验证长轮询不会在撤权后泄露输出。
+it('持续任务默认拒绝，独立授权后可运行，跨窗口撤权同时终止等待和共享', async () => {
+  const { id } = await pasteFixture()
+  const prefs = usePreferences()
+  host.replyAI.mockResolvedValue(undefined)
+  const remote = vi.fn().mockResolvedValue({ enabled: true, permissions: baseline, timeout: 30 })
+  const audit = vi.fn().mockResolvedValue(undefined)
+  Object.assign(host, { aiState: remote, recordAI: audit })
+  try {
+    const receive = host.onAI.mock.calls[0][0]
+    // 以请求号区分并发返回的任务读取和窗口查询。
+    async function call(request: string, tool: string, extra: Record<string, unknown> = {}) {
+      await receive(request, JSON.stringify({ owner: 'one', tool: 'mitshell_' + tool, args: { terminalId: id, ...extra } }))
+      return host.replyAI.mock.calls.find(/* 返回本次结果 */ row => row[0] === request)![1]
+    }
+    await call('windows', 'list_windows')
+    const access = root.querySelector<HTMLSelectElement>('[aria-label="AI 共享"]')!
+    access.value = 'write'
+    access.dispatchEvent(new Event('change'))
+    const args = { command: 'demo', continuous: true }
+    expect((await call('deny', 'terminal_exec', { ...args, requestId: 'deny' })).code).toBe('DENIED')
+    expect(host.transport.send).not.toHaveBeenCalled()
+    const allowed = setRule(baseline, first, { ...baseline.defaults, continuous: true })
+    remote.mockResolvedValue({ enabled: true, permissions: allowed, timeout: 30 })
+    const { taskId } = await call('start', 'terminal_exec', { ...args, requestId: 'start' })
+    expect(taskId).toBeTruthy()
+    const pending = call('wait', 'task_read', { taskId, waitMs: 5000 })
+    await settle()
+    remote.mockResolvedValue({ enabled: true, permissions: baseline, timeout: 30 })
+    await call('sync', 'list_windows')
+    expect((await pending).code).toBe('DENIED')
+    expect((await call('check', 'terminal_read', { cursor: 0 })).code).toBe('NOT_SHARED')
+    expect(audit).toHaveBeenCalledWith(expect.any(String), id, 'takeover', 'continuous_revoked')
+    expect(host.transport.send).toHaveBeenCalledTimes(1)
+    expect(prefs.saved.aiPermissions).toBeUndefined()
+  } finally {
+    Reflect.deleteProperty(host, 'aiState')
+    Reflect.deleteProperty(host, 'recordAI')
+  }
+})
+
+// 旧权限仍然可用，缺少独立开关时禁止持续运行。
+it('持续任务开关支持旧权限、保存和恢复，非法值不能开启权限', async () => {
+  const prefs = usePreferences()
+  const legacy = { ...baseline.defaults } as Record<string, unknown>
+  delete legacy.continuous
+  const policy = { ...baseline, defaults: legacy }
+  expect(settingsError({ aiPermissions: policy })).toBe('')
+  expect(settingsError({ aiPermissions: { ...policy, defaults: { ...legacy, continuous: 'true' } } })).toContain('AI')
+  await prefs.update(host.preferences, { aiPermissions: policy })
+  prefs.open()
+  await nextTick()
+  clickText('.categories', 'AI 与自动化')
+  await nextTick()
+  const check = root.querySelector<HTMLInputElement>('[aria-label="允许持续运行"]')!
+  expect(check.checked).toBe(false)
+  check.click()
+  await nextTick()
+  clickText('.settings footer', '确定')
+  await settle()
+  expect(saved.aiPermissions).toMatchObject({ defaults: { continuous: true } })
+  await prefs.load(host.preferences)
+  expect(prefs.saved.aiPermissions).toEqual(saved.aiPermissions)
+})
+
 it('访问上限收紧会撤销已共享的连接，关闭标签默认被拒绝', async () => {
   const { id } = await pasteFixture()
   const prefs = usePreferences()

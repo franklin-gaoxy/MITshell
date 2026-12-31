@@ -5,17 +5,18 @@ export type Target = Pick<Profile, 'name' | 'group' | 'host' | 'user' | 'port'>
 export interface Rights {
   open: 'deny' | 'ask' | 'allow'
   close: boolean
+  continuous?: boolean // 兼容旧配置，只有显式 true 才能取消总时限
   share: Access
   independent: boolean
   saved: boolean
 }
 export type Permissions = { catalog: Access; defaults: Rights; rules: {target: Target; rights: Rights}[] }
-export type AIState = { enabled: boolean; permissions: Permissions }
+export type AIState = { enabled: boolean; permissions: Permissions; timeout?: number }
 export type AIEvent = { time: string; action: string; caller: string; target: string; result: string }
 export const baseline: Permissions = { catalog: 'write', defaults: {
-  open: 'ask', close: false, share: 'write', independent: true, saved: true,
+  open: 'ask', close: false, continuous: false, share: 'write', independent: true, saved: true,
 }, rules: [] }
-export const blocked: Rights = { open: 'deny', close: false, share: 'off', independent: false, saved: false }
+export const blocked: Rights = { open: 'deny', close: false, continuous: false, share: 'off', independent: false, saved: false }
 export const disabled: Permissions = { catalog: 'off', defaults: blocked, rules: [] }
 
 export function target({ group, name, user, host, port }: Target): Target { return { group, name, user, host, port } }
@@ -32,8 +33,9 @@ export function setRule(p: Permissions, t: Target, r?: Rights): Permissions {
   return { ...p, rules }
 }
 const validAccess = (s: unknown) => s === 'write' || s === 'read' || s === 'off'
+// 旧规则可缺少开关，字符串等非法值不能被当成授权。
 function validRights(r: Rights) {
-  return !!r && validAccess(r.share) && ['deny', 'ask', 'allow'].includes(r.open) &&
+  return !!r && (r.continuous === undefined || typeof r.continuous === 'boolean') && validAccess(r.share) && ['deny', 'ask', 'allow'].includes(r.open) &&
     [r.close, r.saved, r.independent].every(v => typeof v === 'boolean')
 }
 export function validPermissions(value: unknown): value is Permissions {

@@ -99,7 +99,7 @@
     },
     {
       "name": "mitshell_terminal_exec",
-      "description": "在授权的空闲 POSIX shell 执行一条命令。默认限时 30 秒，continuous=true 持续到停止。请用任务工具跟读。",
+      "description": "在授权的空闲 POSIX shell 执行一条命令。默认限时 30 秒，continuous=true 需单独获准持续运行。请用任务工具跟读。",
       "inputSchema": {"type": "object", "properties": {"windowId": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[0-9]+-[0-9a-f]{32}$"}, "terminalId": {"type": "string", "minLength": 1, "maxLength": 36, "pattern": "^ssh-[0-9a-f]{32}$"}, "requestId": {"type": "string", "minLength": 1, "maxLength": 80}, "command": {"type": "string", "minLength": 1, "maxLength": 8192}, "timeoutMs": {"type": "integer", "minimum": 1, "maximum": 300000}, "continuous": {"type": "boolean"}}, "required": ["windowId", "terminalId", "requestId", "command"], "additionalProperties": false},
       "outputSchema": {"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"]}
     },

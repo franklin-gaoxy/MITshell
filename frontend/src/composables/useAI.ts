@@ -128,10 +128,11 @@ export function useAI(host: ReturnType<typeof createHost>, terms: Map<string, Te
     else composing.delete(id)
   }
 
+  // 先收回共享，再尝试停止属于原任务的前台命令。
   function takeOver(id: string, reason = 'user') {
     const stream = streams.get(id)
     if (!stream) return
-    record('takeover', reason, id)
+    record('takeover', reason, id, stream.owner)
     const task = stream.active
     if (!task) { revoke(id); return }
     // 先阻止新的请求，再按原任务的边界决定是否能向前台发送中断。
@@ -184,6 +185,7 @@ export function useAI(host: ReturnType<typeof createHost>, terms: Map<string, Te
     } finally { opening = false }
   }
 
+  // 每次操作先获取最新授权，长轮询结束后再次核对。
   async function handle(req: AIRequest, request: string): Promise<AIReply> {
     const { args: a, owner, tool } = req
     await syncPolicy()
@@ -242,6 +244,7 @@ export function useAI(host: ReturnType<typeof createHost>, terms: Map<string, Te
     }
     const input = tool === 'mitshell_terminal_input'
     if (!input && tool !== 'mitshell_terminal_exec') return fail('INVALID_INPUT')
+    if (!input && a.continuous && allowed(ws.session(id)!.profile).continuous !== true) return fail('DENIED')
     const text = input ? a.text : a.command
     if (!text?.trim() || /[\x00-\x1f\x7f-\x9f\u2028\u2029]/.test(text)) return fail('INVALID_INPUT')
     const write: Write = async (value, valid) => {
@@ -267,7 +270,7 @@ export function useAI(host: ReturnType<typeof createHost>, terms: Map<string, Te
     stream.tasks.set(task.id, task)
     refresh(id, stream)
     log('开始执行', id)
-    return task.start(text, a.continuous ? null : a.timeoutMs ?? prefs.aiTimeout * 1000)
+    return task.start(text, a.continuous ? null : a.timeoutMs ?? (remote.value?.timeout ?? prefs.aiTimeout) * 1000)
   }
 
   // 同一客户端的相同请求只执行一次。只保留摘要和响应，不记录命令原文。
@@ -302,12 +305,14 @@ export function useAI(host: ReturnType<typeof createHost>, terms: Map<string, Te
     if (prefs.editing && (next.aiEnabled !== prior.aiEnabled ||
         JSON.stringify(next.aiPermissions) !== JSON.stringify(prior.aiPermissions))) record('permissions', 'changed')
   }, { flush: 'sync' })
+  // 其他窗口保存的新策略同样适用于当前已开始的任务。
   watch(policy, () => {
     for (const [id, stream] of streams) {
       const s = ws.session(id)
       if (!s || stream.access === 'off') continue
-      const cap = allowed(s.profile).share
-      if (cap === 'off' || (cap === 'read' && stream.access === 'write')) takeOver(id, 'policy')
+      const rule = allowed(s.profile)
+      if (rule.share === 'off' || (rule.share === 'read' && stream.access === 'write')) takeOver(id, 'policy')
+      else if (stream.active?.continuous && rule.continuous !== true) takeOver(id, 'continuous_revoked')
     }
   }, { flush: 'sync' })
   watch(enabled, value => { if (!value) clear() }, { flush: 'sync' })
@@ -321,7 +326,8 @@ export function useAI(host: ReturnType<typeof createHost>, terms: Map<string, Te
       if (approval.value?.request === request) approval.value.finish(false)
     })
     timer = setInterval(() => {
-      if (streams.size) void syncPolicy()
+      // 无活动共享时也接收其他窗口的启用与撤销，避免显示过期的授权入口。
+      if (ws.sessions.length || streams.size) void syncPolicy()
       for (const stream of streams.values()) {
         if (stream.active && Date.now() - stream.heartbeat > 20000) void stream.active.stop('client_lost')
       }

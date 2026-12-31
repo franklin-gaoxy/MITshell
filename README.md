@@ -2,11 +2,15 @@
 
 面向 Windows 的个人终端客户端工程。界面风格与操作习惯以 Windows 版 Xshell 为参考，见 [界面规范与功能索引](docs/XSHELL_UI.md)。优先打磨复制粘贴、快捷键、快速命令、撰写窗格、全屏和并排操作。首个桌面宿主为 Go + Wails，前端为 Vue 3 + TypeScript + Pinia + xterm.js + CodeMirror 6。
 
-**MITshell 0.0.2（P7）支持交互式 SSH。** 从「文件 → SSH 会话管理器」打开会话列表。双击文件夹进入分组，双击会话登录。点「新建」填写名称、主机、端口和用户名。「确定」保存属性，「连接」仅使用当前填写的内容。登录时输入密码，首次连接核对指纹。已保存会话登录成功后默认记住密码或私钥路径，下次双击直接连接。可取消勾选，仅用于本次登录；密码用当前 Windows 账户加密保存在数据目录的 `credentials.json`，不写入会话配置，换账户或重装系统后需重新输入。保存的密码被服务器拒绝时会提示并要求重新输入。Public Key 方式需保留本地私钥文件，或在会话属性中关联托管密钥。远端标签里的按键和命令会发送到真实主机。启动时默认显示会话列表，可在左下角取消勾选。关闭最后一个会话后显示空工作区。
+**P8 MCP 开发已完成，仅剩独立 CLI。** CLI 暂缓，当前使用方式见 [MCP 说明](docs/AI_TOOLS.md)。
+
+## 连接会话
+
+从「文件 → SSH 会话管理器」打开会话列表。双击文件夹进入分组，双击会话登录。点「新建」填写名称、主机、端口和用户名。「确定」保存属性，「连接」仅使用当前填写的内容。登录时输入密码，首次连接核对指纹。已保存会话登录成功后默认记住密码或私钥路径，下次双击直接连接。可取消勾选，仅用于本次登录；密码用当前 Windows 账户加密保存在数据目录的 `credentials.json`，不写入会话配置，换账户或重装系统后需重新输入。保存的密码被服务器拒绝时会提示并要求重新输入。Public Key 方式需保留本地私钥文件，或在会话属性中关联托管密钥。远端标签里的按键和命令会发送到真实主机。启动时默认显示会话列表，可在左下角取消勾选。关闭最后一个会话后显示空工作区。
 
 ## 版本信息
 
-从「帮助 → 关于 MITshell」查看应用、前端、后端与桌面组件的版本。「复制版本信息」只复制版本清单。0.0.1 是重新编号后的版本，已包含开发版 0.6.4 的功能。升级前请关闭旧窗口。
+从「帮助 → 关于 MITshell」查看应用、前端、后端与桌面组件的版本。「复制版本信息」只复制版本清单。当前应用版本为 0.0.2。升级前请关闭旧窗口。
 
 ## 终端字体与行间距
 
@@ -18,13 +22,13 @@
 
 ## 本地 MCP 服务
 
-操作可见终端请使用 `.\check.cmd Build` 生成的同目录两个 EXE。启动 `build\MITshell.exe`，在「工具 → 设置 → AI 与自动化」启用接入，再在目标标签右下角选择只读或允许 AI 操作空闲 Shell。共享默认关闭。支持持续跟读、超时和停止并接管。「AI 与自动化」可单独限制每个会话的访问、记住打开决定、撤销授权并查看本机操作记录。旧版安装包未包含此功能。
+操作可见终端请使用 `.\check.cmd Build` 生成的同目录两个 EXE。启动 `build\MITshell.exe`，在「工具 → 设置 → AI 与自动化」启用接入，再在目标标签右下角选择只读或允许 AI 操作空闲 Shell。共享默认关闭。普通命令默认限时 30 秒。需要取消总时限时，在「AI 与自动化」选择目标会话，勾选「允许持续运行」并保存，再使用 `continuous=true`。只跟读输出不会延长运行时间。支持超时和停止并接管。「AI 与自动化」可单独限制每个会话的访问、记住打开决定、撤销授权并查看本机操作记录。旧版安装包未包含此功能。
 
 [AI 工具](docs/AI_TOOLS.md) 是独立的 Go 可执行程序。桌面模式提供 16 个工具，添加 `-control` 后共 25 个，支持分页读取全部会话、管理配置、查看活动连接及在获授权的服务器执行命令。运行 `.\scripts\configure-mcp.ps1` 配置当前项目，默认不授予远程权限。运行 `.\check.cmd MCP` 可离线测试并生成 `build\mitshell-mcp.exe`。项目中的 Codex 配置及测试账号仅保存在本机，不包含在源码包中。
 
 ## 安装与更新
 
-Windows x64 需要 WebView2 运行时。关闭旧版后双击 `build\MITshell-0.0.2-x64.msi`，为当前用户安装，开始菜单打开 MITshell。也可直接运行 `build\MITshell.exe`。默认数据目录为 `%APPDATA%\MITshell`。升级到目录版请使用新编译的 EXE，旧版安装包无法编辑 v3 配置。安装包包含桌面程序与独立 MCP 服务，卸载保留偏好、主机信任记录、已记住的密码和日志。此构建未签名。首次用新版保存设置时保留 v1 原件 `settings.json.v1.bak`，请勿同时运行旧版编辑设置。
+Windows x64 需要 WebView2 运行时。关闭旧版后运行 `build\MITshell.exe`。使用 P8 功能时，请使用同一次构建的桌面程序与 MCP 服务。默认数据目录为 `%APPDATA%\MITshell`。升级到目录版请使用新编译的 EXE，旧版安装包无法编辑 v3 配置。安装包包含桌面程序与独立 MCP 服务，卸载保留偏好、主机信任记录、已记住的密码和日志。此构建未签名。首次用新版保存设置时保留 v1 原件 `settings.json.v1.bak`，请勿同时运行旧版编辑设置。
 
 菜单栏和地址栏初次使用时收起。点击工具栏最右侧箭头一起展开或收起，重启后沿用上次选择。在「设置 → 终端 → 菜单栏和地址栏」可固定收起或展开。F11 全屏时隐藏右侧滚动条，滚轮仍可回看历史。
 
@@ -58,11 +62,11 @@ Alt+1～9 定位当前窗格内编号 1～9 的标签，Alt+0 定位第 10 个�
 
 在会话管理器点「新建」右侧的「批量新建」。输入 IPv4 范围（例如 `192.0.2.100-110`，共 11 台）、用户名及密码或密钥，核对分组、端口及预览后点击「创建」。名称取 IP，跳过同组的重名或相同连接。密码方式分别加密保存，密钥方式共用公钥标识。创建时不会登录主机。
 
-### P5 字符集与可读性
+### 字符集与可读性
 
 「文件 → SSH 会话管理器」选择 UTF-8、GBK、GB18030、Big5 或 Shift_JIS，在「工具 → 突出显示集」定义关键字和正则规则，然后在「外观 → 突出」选择集合并保存。编码在新连接生效。当前标签可通过「查看 → 当前终端显示」单独调整。Ctrl+Shift+F 查找终端文本，Enter / Shift+Enter 前后定位，Esc 关闭。
 
-### P3 快速命令与撰写
+### 快速命令与撰写
 
 - “工具 → 快速命令管理器”编辑分组、按钮、颜色、快捷键及动作。底栏可搜索所有组。新按钮默认发送到当前终端并回车。可在「点击时」选择填入撰写框或仅发送文本，旧按钮保持原动作。发送类按钮可右键选目标。
 - 「设置 → 提示框」可逐项开关多行发送、粘贴、群发、删除确认和操作提示。勾选记忆后点击发送，后续同类操作直接发送。
@@ -89,18 +93,19 @@ Set-Location -LiteralPath 'D:\code\MITshell'
 | --- | --- |
 | [AI 开发规范](AGENTS.md) | 每轮开始，含最小测试和用户手测分工 |
 | [当前进度](docs/STATUS.md) | 了解现状和下一步 |
-| [AI 开发路线](docs/ROADMAP.md) | 里程碑、顺序、退出条件、P1a 操作清单 |
-| [架构与边界](docs/ARCHITECTURE.md) | 替换 Go/Wails 或引入真实后端前 |
+| [AI 开发路线](docs/ROADMAP.md) | 已交付范围、独立 CLI 计划与验收条件 |
+| [架构与边界](docs/ARCHITECTURE.md) | 维护 SSH、MCP、数据存储或替换 Go/Wails |
 | [统一命令发送](docs/PROTOCOL.md) | 新增任何输入渠道、传输接口或多目标发送 |
-| [P8 AI 原生终端控制方案](docs/P8_AI_CONTROL.md) | MCP 共享终端、持续输出、人工接管及后续 CLI 规划 |
+| [界面规范](docs/XSHELL_UI.md) | 桌面控件、尺寸、布局和组件索引 |
 | [AI 直连工具](docs/AI_TOOLS.md) | 本地 MCP 连接、命令执行、分页读取、取消与断开 |
 | [交互与验收](docs/INTERACTION.md) | 按键、焦点、多窗口、全屏、快速命令和撰写 |
 | [设置模型](docs/SETTINGS.md) | 新增偏好、保存或迁移 |
-| [检查和试用](docs/TESTING.md) | 自动测试命令、覆盖边界、三项手测 |
+| [检查和试用](docs/TESTING.md) | 自动测试命令、覆盖边界与桌面回归 |
 
 ## 项目地图
 
-- SFTP 文件传输由 `frontend/src/components/session/FileDialog.vue` 选择目录和目标，`transfer_desktop.go` 打开本地选择器，`internal/session/transfer.go` 的 ListRemote、UploadFile、DownloadFile 处理单文件和列表。目录递归见 `internal/session/folders.go` 的 TransferFolder，远端新建目录、移动与改名见 `internal/session/file_actions.go` 的 ChangeRemote 和 `FileEditDialog.vue`。回归用例见 `internal/session/transfer_test.go`、`internal/session/folders_test.go` 和 `frontend/tests/toolbar.test.ts`。
+- MCP 桌面工具见 `contracts/ai-tools.desktop.json`、`internal/automation/mcp.go`。共享终端由 `frontend/src/composables/useAI.ts` 管理，权限和审计见 `internal/prefs/ai.go`、`internal/prefs/audit.go`。
+- SFTP 文件传输由 `frontend/src/components/session/FileDialog.vue` 选择目录和目标，`transfer_desktop.go` 打开本地选择器，`internal/session/transfer.go` 的 ListRemote、UploadFile、DownloadFile 处理单文件和列表。目录递归见 `internal/session/folders.go` 的 TransferFolder，远端新建目录、移动与改名见 `internal/session/file_actions.go` 的 ChangeRemote 和 `FileEditDialog.vue`。批量操作见 `internal/session/file_batch.go`。回归用例见 `internal/session/file_batch_test.go`、`internal/session/transfer_test.go`、`internal/session/folders_test.go` 和 `frontend/tests/toolbar.test.ts`。
 
 - frontend/src/core 包含独立的发送、按键、设置和工作区逻辑。adapters 负责宿主差异，App.vue 组装 components 下各区域，composables 连接动作与界面。
 - main.go 为 Windows 桌面入口。internal/session 持有独立于 Wails 的 Go 输入接口与 SSH 会话管理。

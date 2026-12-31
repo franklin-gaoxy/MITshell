@@ -8,6 +8,54 @@ import (
 	"testing"
 )
 
+// 旧权限无持续字段时不能自动升级，单独规则只影响匹配的目标。
+func TestContinuousAndTimeout(t *testing.T) {
+	legacy := map[string]any{"open": "ask", "share": "write", "independent": true, "saved": true, "close": false}
+	row := AITarget{Name: "demo", Host: "unit.invalid", Port: 22, User: "tester"}
+	grant := AIRights{Open: "ask", Share: "write", Continuous: true}
+	policy := map[string]any{"catalog": "read", "defaults": legacy, "rules": []AIRule{{Target: row, Rights: grant}}}
+	path := filepath.Join(t.TempDir(), "settings.json")
+	// 模拟跨窗口更新当前超时与权限。
+	read := func(seconds any) AIState {
+		t.Helper()
+		raw, err := json.Marshal(File{SchemaVersion: 3, Global: map[string]any{"aiPermissions": policy, "aiEnabled": true, "aiTimeout": seconds}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(path, raw, 0600); err != nil {
+			t.Fatal(err)
+		}
+		state, err := ReadAIState(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return state
+	}
+	p := read(12).Permissions
+	if p.Defaults.Continuous || !p.For(row).Continuous {
+		t.Fatal("wrong scope")
+	}
+	row.Port++
+	if p.For(row).Continuous {
+		t.Fatal("endpoint changed")
+	}
+	for _, n := range []int{1, 12, 300} {
+		if read(n).Timeout != n {
+			t.Fatal(n)
+		}
+	}
+	for _, n := range []any{0, 1.5, 301, "12", nil} {
+		if read(n).Timeout != 30 {
+			t.Fatal(n)
+		}
+	}
+	legacy["continuous"] = "true"
+	if _, err := Permissions(map[string]any{"aiPermissions": policy}); err == nil {
+		t.Fatal("invalid permission")
+	}
+}
+
+// 核对审计轮转以及权限默认值。
 func TestAIAuditAndPermissions(t *testing.T) {
 	dir := t.TempDir()
 	p, e := Permissions(nil)

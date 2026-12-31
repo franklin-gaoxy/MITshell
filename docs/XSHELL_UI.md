@@ -1,4 +1,4 @@
-# MITshell 界面规范 · P2.5.1
+# MITshell 界面规范
 
 Windows 版 Xshell 8 是长期视觉与交互基准。保留 MITshell 名称、Logo、原生窗口标题栏。菜单栏以“文件”开头，左侧不再重复显示 Logo。品牌标识只维护根目录 `logo.svg`，界面直接引用，`scripts/icon.mjs` 和 `scripts/icon.rc` 负责 Windows 多尺寸资源。未经用户确认，不得更换整体视觉风格。视觉验收与自动化测试分开记录。
 
@@ -36,23 +36,23 @@ Windows 版 Xshell 8 是长期视觉与交互基准。保留 MITshell 名称、L
 ## 缩放与对照
 
 - 上表适用于 125% 和 150% 的常规窗口。100%（不高于 1.1 dppx）使用 14 号界面字、13 号状态字、18 号图标、27 号按钮、168×32 标签。窗口高度不超过 570 时优先压缩工具区。
-- P2.5.1 对照用浏览器客户区 1534×801、模拟 125%，输出约 1918×1001。以用户图 6 和图 5 为参照，预览在默认字号下，单窗带快速命令为 171 列 30 行，左右分屏带撰写、隐藏快速命令时每格 84 列 26 行。实际行列由 FitAddon 测量，禁止硬编码或改写用户偏好。
+- 截图对照用浏览器客户区 1534×801、模拟 125%，输出约 1918×1001。以用户图 6 和图 5 为参照，预览在默认字号下，单窗带快速命令为 171 列 30 行，左右分屏带撰写、隐藏快速命令时每格 84 列 26 行。实际行列由 FitAddon 测量，禁止硬编码或改写用户偏好。
 - 工具栏前六项按用户补充的 Xshell 8 截图排列为新建、文件夹、断链、连接、显示器加齿轮、放大镜。禁用图标保留悬停说明。属性箭头与主按钮分开响应，菜单从主按钮左下角展开，按当前会话、默认会话、分组、未分组的顺序排列。工具组箭头使用 CommandMenu 和已有动作。原会话提示栏已删除，新建 SSH 会话与打开会话管理器由工具栏和标签栏「＋」承担。状态栏以当前 xterm 实例为准，按行、列显示光标，切换目标时解绑旧监听。CAP 和 NUM 随窗口按键事件刷新。
 
 ## 布局与行为
 
 - 客户区优先留给终端。每格标签独立横滚，长名称省略，活动项自动可见，窄格隐藏上一个和下一个按钮并保留下拉。主窗口最小 760×460，低高度多格保留可滚动空间。隐藏的栏与未接入的停靠区不占空间。
 - 启动时默认打开 SSH 会话管理器，首个终端在连接成功后创建。每个可见分屏有自己的标签、加号、切换与下拉。组内切换、复制或关闭不得重排其他分屏。分屏调整只改可见 ID、顺序、权重和方向。终端按稳定会话 ID 挂载。F11 隐藏全部外框，退出恢复原目标及焦点。
-- 撰写采用贴边停靠布局，获得焦点时标题变蓝，右侧显示目标名和稳定地址，左侧窄栏发送。折叠不销毁编辑器。P3 在原标题行内放置选区、目标、历史与暂停记录操作。快速命令维持单行，左端管理与分组，中间按钮横向滚动，右端跨组搜索。管理器用原 DialogFrame、列表和属性编辑区。
+- 撰写采用贴边停靠布局，获得焦点时标题变蓝，右侧显示目标名和稳定地址，左侧窄栏发送。折叠不销毁编辑器。标题行内放置选区、目标、历史与暂停记录操作。快速命令维持单行，左端管理与分组，中间按钮横向滚动，右端跨组搜索。管理器用原 DialogFrame、列表和属性编辑区。
 - 禁止网页卡片、胶囊标签、聊天输入区、装饰性标题、大渐变、重阴影及 Emoji 功能图标。保留菜单文字入口。未来面板沿用本规范，增加交互时同步更新[交互说明](INTERACTION.md)和针对性测试。
 
-## P5 显示控件
+## 显示控件
 
 按用户补充的四张 Xshell 属性图，默认和会话共用「外观」页。上方为 ANSI 文本预览，下方依次为配色、字体与光标。子页「突出」提供选择框和浏览按钮。工具菜单的 HighlightManager.vue 沿用上方集合、下方三列规则表、右侧纵向操作按钮的布局，HighlightRuleDialog.vue 显示关键字、选项和效果预览。匹配规则在 core/highlights.ts，渲染在 composables/useHighlights.ts，正则经 highlight.worker.ts 隔离。
 
 终端右上角查找条沿用浅灰控件，可用 Esc 关闭。配色仅影响所选终端及其边缘。显示字段共用 components/terminal/DisplayFields.vue。状态栏的字符集取自当前会话。
 
-## P6 日志控件
+## 日志控件
 
 工具菜单的密钥管理使用 components/session/KeyManager.vue，列表按名称、类型、指纹三列展示，下方只读公钥与复制按钮。单个属性和批量新建通过 KeySelect.vue 共用下拉框、添加与管理入口。SettingsDialog.vue 的数据目录页列出当前和下次启动路径，默认复制到空目录，复用已有目录需明确勾选。
 
@@ -69,6 +69,6 @@ Windows 版 Xshell 8 是长期视觉与交互基准。保留 MITshell 名称、L
 | 分屏与终端 | core/workspace.ts 的 groups、focus、open、split、close 按 ID 管理。components/terminal/SplitPane.vue 保留会话外层节点，TerminalTabs.vue 控制组内切换，TerminalView.vue 的 refit 只适配可见尺寸 |
 | 终端输入法 | components/terminal/TerminalView.vue 在 term.open 后调用同目录 terminalIme.ts 的 bindTerminalIme。观察该实例的 Shift 与直接上屏事件，未被 xterm 处理的字母经 term.input → onData → 统一发送入口。回归用例见 frontend/tests/terminalIme.test.ts |
 | 会话与命令 | components/session/SSHManager.vue 协调 SessionCatalog.vue、SessionProperties.vue 与登录框（密码或 Public Key，默认勾选记住密码或私钥路径），composables/useSSH.ts 负责连接生命周期与凭据的记住、迁移，core/secrets.ts 定义凭据规则，后端 internal/secrets 与 internal/protect 以 DPAPI 加密保存。components/common/CommandMenu.vue 展示属性和会话分组，useSSH.properties 单独进入编辑模式。TerminalTabs.vue 双击活动标题复用 dup-tab。components/command 下 QuickCommandBar 发出 quick，ComposePane 的 stateFor 分离草稿和撤销栈，snapshot 固定选区 |
-| P3 命令管理 | components/command 下 CommandManager、TargetDialog、HistoryDialog，composables/useCommands.ts 协调，core/commands.ts 校验配置、解析键位并管理历史，styles/commands.css 控制密度，frontend/tests/commands.test.ts 覆盖失败路径 |
+| 命令管理 | components/command 下 CommandManager、TargetDialog、HistoryDialog，composables/useCommands.ts 协调，core/commands.ts 校验配置、解析键位并管理历史，styles/commands.css 控制密度，frontend/tests/commands.test.ts 覆盖失败路径 |
 | 公共控件 | components/common 下 Icon、CommandMenu、DialogFrame 复用。components/settings/SettingsDialog.vue 的 recordKey、setKey 管录制，设置仍经 usePreferences 保存 |
 | 样式与验证 | styles 下 variables 定义参数，controls 管公共控件，layout 管分区，dialogs 管弹窗。frontend/tests/interaction.test.ts 覆盖按键、分屏与草稿。只需一次代表性对照，真机手感交用户验收 |

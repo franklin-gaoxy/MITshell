@@ -261,7 +261,7 @@ function listKey(e: KeyboardEvent, index: number) {
               <input type="number" aria-label="共享命令默认超时" min="1" max="300"
                 :value="prefs.draft.aiTimeout ?? 30" @input="prefs.draft.aiTimeout = ($event.target as HTMLInputElement).valueAsNumber"> 秒
             </label>
-            <small>持续运行的任务除外。关闭接入会撤销本窗口的共享。</small>
+            <small>只有授权持续运行的任务可取消时限。关闭接入会撤销各窗口的终端共享。</small>
           </fieldset>
           <AIPermissions :recent="recentAI" />
           <fieldset>

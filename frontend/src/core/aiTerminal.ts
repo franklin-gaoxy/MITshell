@@ -73,6 +73,7 @@ export class SharedTask {
   private readonly end = '\x1b]777;MITshell;' + this.nonce + ';end;'
   private pending = ''
   private started = false
+  continuous = false
   private timer?: ReturnType<typeof setTimeout>
   private readonly waiting = new Set<() => void>()
   status: Status = 'running'
@@ -88,7 +89,9 @@ export class SharedTask {
       startedAt: this.startedAt, boundaryDetected: this.started }
   }
 
+  // 记录运行模式，撤销持续权限不会干扰限时任务。
   async start(command: string, timeout: number | null) {
+    this.continuous = timeout === null
     // 单引号转义后交给当前 POSIX shell，保留 cd 等对当前会话的影响。
     const quoted = "'" + command.replaceAll("'", "'\\''") + "'"
     const mark = "printf '\\033]777;MITshell;" + this.nonce

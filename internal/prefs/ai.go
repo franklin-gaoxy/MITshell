@@ -12,6 +12,7 @@ import (
 type AIRights struct {
 	Open        string `json:"open"`
 	Close       bool   `json:"close"`
+	Continuous  bool   `json:"continuous"`
 	Share       string `json:"share"`
 	Independent bool   `json:"independent"`
 	Saved       bool   `json:"saved"`
@@ -71,6 +72,7 @@ func Permissions(global map[string]any) (AIPermissions, error) {
 
 type AIState struct {
 	Enabled     bool          `json:"enabled"`
+	Timeout     int           `json:"timeout"`
 	Permissions AIPermissions `json:"permissions"`
 }
 
@@ -85,5 +87,10 @@ func ReadAIState(path string) (AIState, error) {
 		return AIState{}, errors.New("设置不可用")
 	}
 	p, err := Permissions(f.Global)
-	return AIState{Enabled: f.Global["aiEnabled"] == true, Permissions: p}, err
+	// 与桌面端共用 1～300 秒范围，确保其他窗口无需重启即可使用新默认值。
+	timeout := 30
+	if n, ok := f.Global["aiTimeout"].(float64); ok && n >= 1 && n <= 300 && n == float64(int(n)) {
+		timeout = int(n)
+	}
+	return AIState{Enabled: f.Global["aiEnabled"] == true, Permissions: p, Timeout: timeout}, err
 }

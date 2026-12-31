@@ -1,6 +1,6 @@
 # MITshell · AI 直连工具
 
-0.0.2 开发版的本机 MCP 使用 stdio。`-desktop` 提供 16 个工具，添加 `-control` 后共 25 个。查看和管理保存的配置、独立 SSH 执行均可在没有 GUI 时使用。操作可见终端需要同一目录下配套的 `MITshell.exe` 正在运行。服务不监听网络端口。CLI 尚未实现，规划见 [P8 方案](P8_AI_CONTROL.md)。
+0.0.2 开发版的本机 MCP 使用 stdio。`-desktop` 提供 16 个工具，添加 `-control` 后共 25 个。查看和管理保存的配置、独立 SSH 执行均可在没有 GUI 时使用。操作可见终端需要同一目录下配套的 `MITshell.exe` 正在运行。服务不监听网络端口。P8 MCP 已完成，独立 CLI 暂缓，见 [开发路线](ROADMAP.md)。
 
 桌面模式跟随 MITshell 数据目录和 Sessions 文件树。切换位置前请停止所有桌面模式 MCP 实例和 GUI 窗口，重新启动后生效。
 
@@ -49,6 +49,7 @@ tool_timeout_sec = 120
 | 会话目录与偏好 | 全局禁止、只读或遵循 MCP 启动参数。只读时仍可按其他授权连接。禁止时同时限制活动连接查询和按配置打开标签，窗口列表由桌面接入开关单独控制 |
 | 打开标签 | 禁止、每次询问或对单个会话记住允许。仍需启用桌面接入、允许目录读取和复用登录方式。不会绕过主机指纹检查 |
 | 终端共享上限 | 禁止、只读或读写。上限限制右下角可选的权限，不能自动共享新连接。降低上限会终止超过上限的共享 |
+| 允许持续运行 | 默认关闭，旧配置同样关闭。仅对已共享读写的标签生效。撤销后尝试中断持续任务、结束该标签共享并拒绝等待读取，其他限时任务不受影响 |
 | 请求关闭标签 | 默认禁用。启用后只允许对已共享读写、没有活动任务且未人工接管的标签发起请求，每次都需要人工确认 |
 | 复用保存的登录方式 | 同时控制后台 `saved` 和按保存配置打开桌面标签 |
 | 独立 SSH | 需要单独的本机策略文件授权。界面只能限制该文件的权限，不能添加允许执行的命令 |
@@ -73,12 +74,12 @@ tool_timeout_sec = 120
 | mitshell_terminal_close | windowId、terminalId、requestId。需启用关闭权限并人工确认，60 秒未确认即拒绝 |
 | mitshell_terminal_read | 不加选项读视口。指定 lines（1～500）和 offset 从底部向上翻页，按 nextOffset 继续。快照的 cursor 用于跟读，传 cursor 后按 nextCursor 续读 |
 | mitshell_terminal_input | requestId、text。填入单行文本，不发回车，随后暂停 AI 写入，交给用户处理 |
-| mitshell_terminal_exec | requestId、command。提交一行命令，返回 taskId。默认 30 秒，可传 timeoutMs（1～300000）或 continuous=true，二者互斥 |
+| mitshell_terminal_exec | requestId、command。提交一行命令，返回 taskId。默认 30 秒，可传 timeoutMs（1～300000）或单独授权后的 continuous=true，二者互斥 |
 | mitshell_task_status | taskId。查看 status、是否检测到开始标记、退出码与停止原因 |
 | mitshell_task_read | taskId，可选 cursor（首次为 0）及 waitMs（0～10000）。即使任务已结束也要读完 hasMore 指示的剩余内容 |
 | mitshell_task_cancel | taskId。请求停止，继续查询状态，直到终态 |
 
-例如在已授权的空闲终端跟读日志，向 `mitshell_terminal_exec` 传入下列参数，替换占位 ID。
+例如在「AI 与自动化」为目标会话勾选「允许持续运行」并保存后，在已授权读写的空闲终端跟读日志，向 `mitshell_terminal_exec` 传入下列参数，替换占位 ID。
 
 ```json
 {"windowId":"<窗口 ID>","terminalId":"<连接 ID>","requestId":"follow-1","command":"tail -f app.log","continuous":true}
