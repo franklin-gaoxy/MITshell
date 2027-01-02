@@ -22,7 +22,7 @@
 | 标签 | 标准宽 146.5，白底、连接状态圆点（绿为已连接、红为已断开）、编号、名称、关闭按钮。编号对应当前窗格的 Alt+1～9 和 Alt+0，可在快捷键设置中修改。当前格蓝底 #45a8ef，其他格选中项灰底 #a0a7ad。下沿 2，拖动分隔条 4。按住标签拖到窗格边缘可拆分到相邻新窗格 |
 | 底部 | 快速命令 30，撰写默认 110、矮窗 72、最小 60，标题 24，状态栏 21。默认显示快速命令、折叠撰写 |
 | 顶部折叠 | 图标工具栏右端固定箭头，默认折叠文字菜单和地址栏，窄窗仍可切换。固定模式禁用箭头，Alt 临时菜单覆盖工具栏，不改变终端尺寸 |
-| 文件传输 | FileDialog 初始外框按主窗口内容区 96% 宽、94% 高测量，独立窗口扣除应用内标题栏后填满客户区。使用紧凑工具条、左右等宽目录和下方传输记录。活动端蓝底白字，另一端用界面正文色和对比底色。双栏路径均可输入。列表共用 FileList，表头固定，远端非根目录在表头下固定一行带文件夹图标的 `..`，名称与图标同一行，列宽不足时优先保留文件名。TransferQueue 按项显示进度和速度，右键行控制队列，日志页查看详情。远程编辑和同步管理使用独立紧凑对话框。 |
+| 文件传输 | FileDialog 初始外框按主窗口内容区 96% 宽、94% 高测量，独立窗口扣除应用内标题栏后填满客户区。使用紧凑工具条、左右等宽目录和下方传输记录。活动端蓝底白字，另一端用界面正文色和对比底色。双栏路径均可输入。本地地址栏内右侧为下拉箭头，列表对齐地址框，常用位置带图标，盘符在「此电脑」下缩进并显示卷标。超出高度时滚动。列表共用 FileList，表头固定，远端非根目录在表头下固定一行带文件夹图标的 `..`，名称与图标同一行，列宽不足时优先保留文件名。TransferQueue 按项显示进度和速度，右键行控制队列，日志页查看详情。远程编辑和同步管理使用独立紧凑对话框。 |
 | 图标和按钮 | 16×16 原创 SVG 细线图标，工具按钮 24×24，常规间距 4、8，边框 1。工具组之间用分隔线。标题提示从动作表和实际键位生成。对话框按钮高 27，主操作蓝边 |
 | 菜单 | 文件、编辑、查看、工具、选项卡、窗口、帮助、风格。下拉与右键共用直角菜单，22.5 高菜单行，左侧图标或勾选列、右侧快捷键、分隔线。禁用项保留位置，弹出时向视口内收边 |
 | 对话框 | 白色标题行高 31、纯白工作区、细边框、轻阴影。设置 796×566，左分类、中间分组、右侧确认取消。随窗口缩小，内容可滚动。发送确认以纯文本预览，默认取消 |
@@ -54,9 +54,13 @@
 
 终端右上角查找条沿用浅灰控件，可用 Esc 关闭。配色仅影响所选终端及其边缘。显示字段共用 components/terminal/DisplayFields.vue。状态栏的字符集取自当前会话。
 
+## 身份验证与保持活动状态
+
+SessionAuthFields.vue 在「连接」和「用户身份验证」中复用密码框、保存复选框和用户密钥列表。密码输入框不回显已保存值。选择用户密钥后隐藏密码框。KeepAliveFields.vue 位于「连接 → 保持活动状态」，使用独立的 SSH 消息、空闲字符串和 TCP 复选框，关联的输入框随开关禁用或启用。
+
 ## 日志控件
 
-工具菜单的密钥管理使用 components/session/KeyManager.vue，列表按名称、类型、指纹三列展示，下方只读公钥与复制按钮。单个属性和批量新建通过 KeySelect.vue 共用下拉框、添加与管理入口。SettingsDialog.vue 的数据目录页列出当前和下次启动路径，默认复制到空目录，复用已有目录需明确勾选。
+工具菜单的密钥管理使用 components/session/KeyManager.vue，列表按名称、类型、指纹三列展示，下方只读公钥与复制按钮。工具栏提供创建、导入与导出私钥。导出页显示所选密钥名称、指纹、两个口令框和「另存为…」，成功后在列表上方显示保存位置。会话属性、批量新建和 SSH 登录通过 KeySelect.vue 共用下拉框、导入与管理入口。SettingsDialog.vue 的数据目录页列出当前和下次启动路径，默认复制到空目录，复用已有目录需明确勾选。
 
 会话属性和默认会话属性共用 SessionLogFields.vue，位于「高级 → 日志记录」。沿用属性页双列标签与输入框。日志文件区包含启动开关、目录选择和恢复、命名预览、格式及分卷大小。时间戳区显示格式与只读预览，原始字节模式禁用该区。下方列出模板变量。
 
@@ -72,7 +76,7 @@
 | 菜单与动作 | core/actions.ts 的 actionTable，core/keys.ts 的 resolveKey 和 menuMnemonic，composables/useMenus.ts 的 showMenu、handleKey、select。composables/useShell.ts 的 run 负责统一动作，deliver 经 core/delivery.ts 对接 createDispatcher |
 | 分屏与终端 | core/workspace.ts 的 groups、focus、open、split、close 按 ID 管理。components/terminal/SplitPane.vue 保留会话外层节点，TerminalTabs.vue 控制组内切换，TerminalView.vue 的 refit 只适配可见尺寸 |
 | 终端输入法 | components/terminal/TerminalView.vue 在 term.open 后调用同目录 terminalIme.ts 的 bindTerminalIme。观察该实例的 Shift 与直接上屏事件，未被 xterm 处理的字母经 term.input → onData → 统一发送入口。回归用例见 frontend/tests/terminalIme.test.ts |
-| 会话与命令 | components/session/SSHManager.vue 协调 SessionCatalog.vue、SessionProperties.vue 与登录框（密码或 Public Key，默认勾选记住密码或私钥路径），composables/useSSH.ts 负责连接生命周期与凭据的记住、迁移，core/secrets.ts 定义凭据规则，后端 internal/secrets 与 internal/protect 以 DPAPI 加密保存。components/common/CommandMenu.vue 展示属性和会话分组，useSSH.properties 单独进入编辑模式。TerminalTabs.vue 双击活动标题复用 dup-tab。components/command 下 QuickCommandBar 发出 quick，ComposePane 的 stateFor 分离草稿和撤销栈，snapshot 固定选区 |
+| 会话与命令 | components/session/SSHManager.vue 协调 SessionCatalog.vue、SessionProperties.vue 与登录框（密码或 Public Key，默认勾选记住密码或关联托管密钥），composables/useSSH.ts 负责连接生命周期与凭据的记住、迁移，core/secrets.ts 定义凭据规则，后端 internal/secrets 与 internal/protect 以 DPAPI 加密保存。components/common/CommandMenu.vue 展示属性和会话分组，useSSH.properties 单独进入编辑模式。TerminalTabs.vue 双击活动标题复用 dup-tab。components/command 下 QuickCommandBar 发出 quick，ComposePane 的 stateFor 分离草稿和撤销栈，snapshot 固定选区 |
 | 命令管理 | components/command 下 CommandManager、TargetDialog、HistoryDialog，composables/useCommands.ts 协调，core/commands.ts 校验配置、解析键位并管理历史，styles/commands.css 控制密度，frontend/tests/commands.test.ts 覆盖失败路径 |
 | 公共控件 | components/common 下 Icon、CommandMenu、DialogFrame 复用。components/settings/SettingsDialog.vue 的 recordKey、setKey 管录制，设置仍经 usePreferences 保存 |
 | 样式与验证 | styles 下 variables 定义参数，controls 管公共控件，layout 管分区，dialogs 管弹窗。frontend/tests/interaction.test.ts 覆盖按键、分屏与草稿。只需一次代表性对照，真机手感交用户验收 |

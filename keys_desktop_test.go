@@ -7,6 +7,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/pem"
+	"errors"
 	"mitshell/internal/protect"
 	"mitshell/internal/secrets"
 	"os"
@@ -50,6 +51,10 @@ func TestDesktopKeyRing(t *testing.T) {
 	if _, err = b.ImportKey("重复", path, string(pass)); err == nil {
 		t.Fatal("重复导入未拒绝")
 	}
+	// 后续签名、导出和恢复都不能再依赖导入时的外部文件。
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
 	keys, err := b.ListKeys()
 	if err != nil || len(keys) != 2 {
 		t.Fatal(err)
@@ -72,6 +77,33 @@ func TestDesktopKeyRing(t *testing.T) {
 		if err != nil || pub.Verify(msg, sig) != nil {
 			t.Fatal("签名校验失败", err)
 		}
+	}
+	backup := filepath.Join(dir, "backup.key")
+	if err := b.secrets.ExportKey(imported.ID, backup, "  "); err == nil {
+		t.Fatal("不允许无口令导出")
+	}
+	const backupPass = "临时测试 ! backup"
+	if err := b.secrets.ExportKey(imported.ID, backup, backupPass); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.secrets.ExportKey(created.ID, backup, "other"); err == nil {
+		t.Fatal("覆盖了已有备份")
+	}
+	data, err := os.ReadFile(backup)
+	if err != nil || bytes.Contains(data, []byte(backupPass)) {
+		t.Fatal("导出口令泄漏或备份不可读", err)
+	}
+	var required *ssh.PassphraseMissingError
+	if _, err := ssh.ParseRawPrivateKey(data); !errors.As(err, &required) {
+		t.Fatal("导出的私钥未加密", err)
+	}
+	restored := secrets.NewStore(filepath.Join(t.TempDir(), "credentials.json"), protect.NewDPAPI("MITshell restore test"))
+	if _, err := restored.ImportKey("恢复", backup, "incorrect"); err == nil {
+		t.Fatal("错误口令仍可恢复")
+	}
+	key, err := restored.ImportKey("恢复", backup, backupPass)
+	if err != nil || key.ID != imported.ID || key.Public != imported.Public {
+		t.Fatal("恢复的密钥与原密钥不一致", err)
 	}
 	if _, err = b.secrets.Signer("../credentials"); err == nil {
 		t.Fatal("无效密钥标识")

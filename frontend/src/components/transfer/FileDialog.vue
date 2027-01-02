@@ -4,6 +4,7 @@ import { usePreferences } from '../../core/settings'
 import DialogFrame from '../common/DialogFrame.vue'
 import Icon from '../common/Icon.vue'
 import CatalogMenu from '../session/CatalogMenu.vue'
+import LocalAddress from './LocalAddress.vue'
 import FileList from './FileList.vue'
 import RemoteEditor from './RemoteEditor.vue'
 import type { QueueAction, TransferRow } from './useTransferQueue'
@@ -37,11 +38,11 @@ const note = ref('')
 const error = ref('')
 const editor = ref<string>()
 const activeLocal = ref(false)
-const { local, localPath, control, controlling, wakeQueue, localError, selection, queue, run, listLocal } = useDualTransfer(id, port, props.subscribe, dir, busy, stopping, note, error)
+const { local, localPath, currentPath, drives, showComputer, control, controlling, wakeQueue, localError, selection, queue, run, listLocal } = useDualTransfer(id, port, props.subscribe, dir, busy, stopping, note, error)
 const { marked: localMarked, picked: localPicked } = selection
 const { rows } = queue
 // 路径编辑后必须先浏览成功，防止仍向上次目录传输。
-const localDirty = computed(() => localPath.value !== (local.value?.path ?? ''))
+const localDirty = computed(() => localPath.value !== currentPath.value)
 const ready = computed(() => !localDirty.value && editor.value === undefined && !!dir.value && dir.value === input.value && !busy.value && !edit.value && !deleting.value)
 // 目录和普通文件均支持下载、改名和移动，不能操作设备和链接。
 const operable = computed(() => ready.value && picked.value.length > 0)
@@ -285,15 +286,20 @@ onMounted(initialize)
         </div>
         <div class="local-path">
           <button :disabled="!!busy" @click="listLocal('home')" title="本地用户主目录">主目录</button>
-          <button :disabled="!!busy || !local?.parent" @click="listLocal('up')" title="本地上一级目录" aria-label="本地上一级目录"><Icon name="up" /></button>
-          <input v-model="localPath" :disabled="!!busy" :title="localPath"
-            @keydown.enter.prevent="!$event.isComposing && listLocal('path', localPath)"
-            @keydown.esc.stop.prevent="localPath = local?.path ?? ''" aria-label="本地目录" placeholder="选择本地目录" />
+          <button :disabled="!!busy || !local" @click="listLocal('up')" title="本地上一级目录" aria-label="本地上一级目录"><Icon name="up" /></button>
+          <LocalAddress v-model="localPath" :current="currentPath" :disabled="!!busy" :port="port"
+            @go="listLocal('path', $event)" @computer="showComputer" />
           <button :disabled="!!busy" @click="listLocal('choose')" title="选择本地目录或切换磁盘" aria-label="选择本地目录"><Icon name="ssh" /></button>
-          <button :disabled="!!busy || (!local && !localDirty)" @click="localDirty ? listLocal('path', localPath) : listLocal('refresh')">{{ localDirty ? '转到' : '刷新' }}</button>
+          <button :disabled="!!busy || (!local && !drives && !localDirty)" @click="localDirty ? listLocal('path', localPath) : listLocal('refresh')">{{ localDirty ? '转到' : '刷新' }}</button>
         </div>
         <div v-if="localError" class="list-error" role="alert">{{ localError }}</div>
-        <FileList local :entries="local?.entries ?? []" :marked="localMarked" :ready="!!local && !busy && !localDirty"
+        <div v-if="drives" class="drive-list" aria-label="此电脑">
+          <div>设备和驱动器</div>
+          <button v-for="drive in drives" :key="drive.path" :title="drive.path" :disabled="!!busy"
+            @click="listLocal('path', drive.path)"><Icon name="drive" />{{ drive.name }}</button>
+          <p v-if="!drives.length">没有可用的本地驱动器</p>
+        </div>
+        <FileList v-else local :key="local?.path" :entries="local?.entries ?? []" :marked="localMarked" :ready="!!local && !busy && !localDirty"
           @choose="selection.select" @open="openLocal" @context="localContext" @clear="selection.reset()" @scroll="menu = undefined"/>
       </section>
       <section class="pane remote" aria-label="远程文件" :class="{active: !activeLocal}" @focusin="activeLocal = false" @pointerdown="activeLocal = false">
@@ -381,7 +387,11 @@ onMounted(initialize)
 .signal.online { background: #08b628; outline: 1px solid white }
 .pane.active .pane-name { border-color: #0078d4 }
 .pane.active .pane-name > span { background: #0078d4; color: white }
-.file-path input, .local-path input { flex: 1; min-width: 0; height: var(--button); padding: 0 var(--gap); border: 1px solid var(--edge); background: var(--paper) }
+.drive-list { flex: 1; overflow: auto; background: var(--paper); border-top: 1px solid var(--line) }
+.drive-list > div { padding: 4px 7px; border-bottom: 1px solid var(--line) }
+.drive-list button { display: flex; justify-content: flex-start; width: 100%; gap: 6px; padding: 0 7px; height: var(--button) }
+.drive-list button:focus { background: var(--selected) }
+.file-path input { flex: 1; min-width: 0; height: var(--button); padding: 0 var(--gap); border: 1px solid var(--edge); background: var(--paper) }
 .files footer { flex: none; padding: 3px 6px; height: 32px; font-size: var(--status-size) }
 .files footer button { height: var(--button) }
 .feedback { flex: 1; min-width: 0; white-space: nowrap; text-overflow: ellipsis; overflow: hidden }

@@ -8,7 +8,10 @@ const emit = defineEmits<{ cancel: []; pick: [key: KeyInfo] }>()
 const items = ref<KeyInfo[]>([])
 const selected = ref(props.initial ?? '')
 const current = computed(() => items.value.find(item => item.id === selected.value))
-const edit = ref<'create' | 'import'>()
+const edit = ref<'create' | 'import' | 'export'>()
+const titles = { create: '创建用户密钥', import: '导入本地私钥', export: '导出加密私钥' }
+const confirmation = ref('')
+const exported = ref('')
 const name = ref('')
 const path = ref('')
 const passphrase = ref('')
@@ -37,14 +40,29 @@ async function browse() {
   finally { busy.value = false }
 }
 // 在当前对话框切换创建和导入表单。
-async function begin(mode: 'create' | 'import') {
-  name.value = path.value = passphrase.value = error.value = ''
+async function begin(mode: 'create' | 'import' | 'export') {
+  name.value = path.value = passphrase.value = confirmation.value = exported.value = error.value = ''
   edit.value = mode
   if (mode === 'import') await browse()
 }
+// 备份口令只交给宿主加密，私钥不会进入界面或剪贴板。
+async function exportKey() {
+  if (busy.value || !current.value || !passphrase.value.trim()) return
+  if (passphrase.value !== confirmation.value) {
+    error.value = '两次输入的导出口令不一致'
+    return
+  }
+  busy.value = true
+  error.value = ''
+  try {
+    exported.value = await props.port.ExportKey(current.value.id, passphrase.value)
+    if (exported.value) edit.value = undefined
+  } catch (err) { error.value = String(err) }
+  finally { passphrase.value = confirmation.value = ''; busy.value = false }
+}
 // 创建或导入后回到列表，选择模式下直接回填会话。
 async function save() {
-  if (busy.value || !name.value || !edit.value || (edit.value === 'import' && !path.value)) return
+  if (busy.value || !name.value || !edit.value || edit.value === 'export' || (edit.value === 'import' && !path.value)) return
   busy.value = true
   error.value = ''
   try {
@@ -68,16 +86,24 @@ async function copyPublic(event: MouseEvent) {
 // 放弃尚未提交的表单，不影响已保存的密钥。
 function cancel() {
   if (busy.value) return
-  passphrase.value = error.value = ''
+  passphrase.value = confirmation.value = error.value = ''
   if (edit.value && !props.addLocal) edit.value = undefined
   else emit('cancel')
 }
 </script>
 
 <template>
-  <DialogFrame class="ssh-confirm key-manager" :title="edit ? edit === 'create' ? '创建用户密钥' : '添加本地私钥' : '密钥管理'" @cancel="cancel">
+  <DialogFrame class="ssh-confirm key-manager" :title="edit ? titles[edit] : '密钥管理'" @cancel="cancel">
     <section :inert="busy">
-      <template v-if="edit">
+      <fieldset v-if="edit === 'export'">
+        <legend>OpenSSH 加密私钥</legend>
+        <p>{{ current?.name }} · {{ current?.algorithm }}</p>
+        <p class="fingerprint">{{ current?.fingerprint }}</p>
+        <label>导出口令<input type="password" v-model="passphrase" aria-label="导出口令" autocomplete="new-password" autofocus></label>
+        <label>确认口令<input type="password" v-model="confirmation" aria-label="确认口令" autocomplete="new-password"></label>
+        <p>请设置独立的备份口令并妥善保管。重新导入时需要此口令，MITshell 不会保存它。</p>
+      </fieldset>
+      <template v-else-if="edit">
         <fieldset>
           <legend>{{ edit === 'create' ? 'Ed25519 密钥对' : 'OpenSSH / PEM 私钥' }}</legend>
           <label>名称<input v-model.trim="name" aria-label="密钥名称" maxlength="80" autofocus autocomplete="off"></label>
@@ -85,11 +111,14 @@ function cancel() {
             <label>私钥文件<span><input :value="path" readonly aria-label="导入私钥路径"><button @click="browse">浏览…</button></span></label>
             <label>私钥口令<input v-model="passphrase" type="password" aria-label="私钥口令" autocomplete="new-password" placeholder="未加密的私钥留空"></label>
           </template>
-          <p>私钥由当前 Windows 账户加密保存在数据目录的 Keys 文件夹中。{{ edit === 'import' ? '保留原文件，不保存口令。' : '请将生成的公钥添加到目标服务器。' }}</p>
+          <p>私钥由当前 Windows 账户加密保存在数据目录的 Keys 文件夹中。{{ edit === 'import' ? '导入后无需保留原文件，原口令不会保存。' : '请将生成的公钥添加到目标服务器。' }}</p>
         </fieldset>
       </template>
       <template v-else>
-        <div class="key-tools"><button @click="begin('create')">创建密钥…</button><button @click="begin('import')">添加密钥…</button></div>
+        <div class="key-tools"><button @click="begin('create')">创建密钥…</button><button @click="begin('import')">导入密钥…</button>
+          <button :disabled="!current" @click="begin('export')">导出私钥…</button>
+        </div>
+        <p v-if="exported" role="status" class="exported">加密私钥已导出到 {{ exported }}</p>
         <div class="key-list">
           <table>
             <thead><tr><th>名称</th><th>类型</th><th>指纹</th></tr></thead>
@@ -98,7 +127,7 @@ function cancel() {
               <td :title="key.name">{{ key.name }}</td><td>{{ key.algorithm }}</td><td :title="key.fingerprint">{{ key.fingerprint }}</td>
             </tr></tbody>
           </table>
-          <p v-if="!items.length">暂无密钥。可创建新密钥或添加已有的本地私钥。</p>
+          <p v-if="!items.length">暂无密钥。可创建新密钥或导入已有的本地私钥。</p>
         </div>
         <fieldset>
           <legend>OpenSSH 公钥</legend>
@@ -110,7 +139,8 @@ function cancel() {
       <p v-if="error" class="warn" role="alert">{{ error }}</p>
     </section>
     <footer>
-      <button v-if="edit" class="primary" :disabled="busy || !name || (edit === 'import' && !path)" @click="save">{{ edit === 'create' ? '创建' : '添加' }}</button>
+      <button v-if="edit === 'export'" class="primary" :disabled="busy || !passphrase.trim() || !confirmation" @click="exportKey">另存为…</button>
+      <button v-else-if="edit" class="primary" :disabled="busy || !name || (edit === 'import' && !path)" @click="save">{{ edit === 'create' ? '创建' : '导入' }}</button>
       <button v-else-if="picking" class="primary" :disabled="!current" @click="current && emit('pick', current)">选择</button>
       <button :disabled="busy" @click="cancel">{{ edit || picking ? '取消' : '关闭' }}</button>
     </footer>
@@ -132,6 +162,7 @@ th { position: sticky; top: 0; background: var(--face); font-weight: 400 }
 tr:hover { background: var(--hover) }
 tr[aria-selected=true] { background: var(--selected) }
 p { margin: 7px; line-height: 1.5; overflow-wrap: anywhere }
+.exported { user-select: text }
 textarea, .fingerprint { user-select: text; font-family: var(--mono) }
 textarea { width: 100%; resize: none; padding: 4px; background: var(--paper); color: var(--text); margin-bottom: 6px }
 </style>

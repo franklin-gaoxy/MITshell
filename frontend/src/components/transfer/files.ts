@@ -17,6 +17,11 @@ export interface FileBatch {
 }
 export interface BatchResult { done: number; skipped: number; errors: string[] | null; canceled: boolean }
 export type FileAction = 'mkdir' | 'rename' | 'move'
+export interface LocalPlace {
+  name: string
+  path: string
+  kind: 'desktop' | 'computer' | 'drive' | 'download' | 'folder'
+}
 export interface LocalList {
   path: string
   token: string
@@ -40,6 +45,7 @@ export interface FilePort {
   ListRemoteEdits(id: string): Promise<EditInfo[]>
   StopRemoteEdit(id: string, remote: string): Promise<void>
   PauseTransfer(id: string, paused: boolean): Promise<void>
+  ListLocalPlaces(): Promise<LocalPlace[]>
   ListLocal(id: string, token: string, action: LocalAction, name: string): Promise<LocalList>
   TransferItem(id: string, request: ItemRequest): Promise<{ name: string; skipped: number }>
   ListRemote(id: string, dir: string): Promise<{ path: string; entries: RemoteEntry[] }>

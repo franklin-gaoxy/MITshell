@@ -8,6 +8,7 @@ export type Row = { key: string; name: string; index: number; path?: string; pro
 export function snapshotProfile(p: Profile): Profile {
   return {
     name: p.name, group: p.group, host: p.host, port: p.port, user: p.user,
+    keepAlive: p.keepAlive && { ...p.keepAlive },
     logging: p.logging && { ...p.logging },
     description: p.description, encoding: p.encoding, display: p.display && { ...p.display },
   }

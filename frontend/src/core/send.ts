@@ -1,4 +1,4 @@
-export type Source = 'ai' | 'terminal' | 'paste' | 'quick' | 'composer' | 'history' | 'shortcut'
+export type Source = 'keepalive' | 'ai' | 'terminal' | 'paste' | 'quick' | 'composer' | 'history' | 'shortcut'
 export type Input = { version: 1; sessionId: string; source: Source; text: string }
 export type Receipt = { sessionId: string; output: string }
 export interface Transport {
@@ -48,7 +48,7 @@ export function createDispatcher(port: Transport, confirm: Confirm) {
     const { source, targets, text, execute } = intent
     const ids = Object.freeze([...new Set(targets)])
     if (!ids.length || ids.some(id => !id.trim())) throw new Error('缺少目标会话')
-    const raw = source === 'ai' || source === 'terminal' || source === 'paste'
+    const raw = source === 'keepalive' || source === 'ai' || source === 'terminal' || source === 'paste'
     if (raw && (ids.length !== 1 || execute)) throw new Error('原始输入只能发往一个目标，禁止追加回车')
     if (!text.length) return []
     const multiline = source !== 'terminal' && source !== 'ai' && /[\r\n]/.test(text)

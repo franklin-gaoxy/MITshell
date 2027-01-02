@@ -4,6 +4,7 @@ import { useWorkspace } from '../src/core/workspace'
 import type { createHost } from '../src/adapters/host'
 import type { Terminal } from '@xterm/xterm'
 import { endpoint } from '../src/core/ssh'
+import { createIdleSender } from '../src/core/keepAlive'
 import { useSSH } from '../src/composables/useSSH'
 import { credentialKey, normalizeSecret, rejected, rejectedMessage, rejectedKeyMessage, secretError } from '../src/core/secrets'
 
@@ -31,7 +32,7 @@ function setup(fail?: string, fingerprint = '') {
     },
   } as unknown as ReturnType<typeof createHost>
   const terms = new Map<string, Terminal>()
-  return { ssh: useSSH(host, terms, () => {}, () => {}), saved, terms }
+  return { ssh: useSSH(host, terms, () => {}, () => {}, createIdleSender(vi.fn(), () => false)), saved, terms }
 }
 
 beforeEach(() => { setActivePinia(createPinia()) })

@@ -22,6 +22,7 @@ type Transport interface {
 	Send(Input) (Receipt, error)
 }
 
+var idleControls = regexp.MustCompile(`[\x00-\x1f\x7f-\x9f\x{2028}\x{2029}]`)
 var sessionID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 
 func validate(in Input) error {
@@ -29,6 +30,10 @@ func validate(in Input) error {
 		return errors.New("invalid protocol or session")
 	}
 	switch in.Source {
+	case "keepalive":
+		if len(in.Text) == 0 || len(in.Text) > 256 || idleControls.MatchString(in.Text) {
+			return errors.New("invalid keepalive")
+		}
 	case "ai", "terminal", "paste", "quick", "composer", "history", "shortcut":
 	default:
 		return errors.New("invalid source")

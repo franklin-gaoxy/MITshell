@@ -1,7 +1,7 @@
 import { computed, onBeforeUnmount, ref, type Ref } from 'vue'
 import { useFileSelection } from './useFileSelection'
 import { useTransferQueue, type QueueAction, type TransferRow } from './useTransferQueue'
-import type { FilePort, LocalAction, LocalList, ProgressListener, RemoteEntry } from './files'
+import type { FilePort, LocalAction, LocalList, LocalPlace, ProgressListener, RemoteEntry } from './files'
 
 // 本地浏览和批次都占用当前窗口的文件操作槽。远端目录和会话由父窗口锁定。
 export function useDualTransfer(
@@ -9,6 +9,8 @@ export function useDualTransfer(
   dir: Ref<string>, busy: Ref<string>, stopping: Ref<boolean>, note: Ref<string>, error: Ref<string>,
 ) {
   const local = ref<LocalList>()
+  const drives = ref<LocalPlace[]>()
+  const currentPath = computed(() => drives.value ? '此电脑' : local.value?.path ?? '')
   const localPath = ref('')
   const localError = ref('')
   const localEntries = computed(/* 只展示已验证的目录 */ () => local.value?.entries ?? [])
@@ -19,14 +21,33 @@ export function useDualTransfer(
   })
   onBeforeUnmount(/* 解绑进度订阅 */ () => unsubscribe?.())
 
+  // 此电脑只导航，不保留上个目录的传输令牌和选区。
+  async function showComputer(places?: LocalPlace[]) {
+    if (busy.value) return
+    busy.value = '正在读取驱动器…'
+    localError.value = ''
+    try {
+      const items = places ?? await port.ListLocalPlaces()
+      drives.value = items.filter(p => p.kind === 'drive')
+      local.value = undefined
+      localPath.value = currentPath.value
+      selection.reset()
+    } catch (e) { localError.value = String(e) }
+    finally { busy.value = ''; stopping.value = false }
+  }
+
   // 只有宿主可解析本地路径。取消系统选择器仍保留原先的目录和选区。
   async function listLocal(action: LocalAction, name = '') {
     if (busy.value || !port.ListLocal) return
+    if ((action === 'refresh' && drives.value) || (action === 'up' && local.value && !local.value.parent)
+      || (action === 'path' && name === '此电脑')) return showComputer()
+    if (action === 'path') localPath.value = name
     busy.value = '正在读取本地目录…'
     localError.value = ''
     try {
       const data = await port.ListLocal(id, local.value?.token ?? '', action, name)
       if (data?.token) {
+        drives.value = undefined
         local.value = data
         localPath.value = data.path
         selection.reset()
@@ -120,5 +141,5 @@ export function useDualTransfer(
     return upload
   }
 
-  return { local, localPath, control, controlling, wakeQueue: () => wake?.(), localError, selection, queue, listLocal, run }
+  return { local, localPath, currentPath, drives, showComputer, control, controlling, wakeQueue: () => wake?.(), localError, selection, queue, listLocal, run }
 }

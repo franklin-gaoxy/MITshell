@@ -170,20 +170,67 @@ func (s *Store) ListKeys() ([]KeyInfo, error) {
 	return out, nil
 }
 
-// Signer 仅在连接时解密，签名器直接交给 SSH 客户端。
-func (s *Store) Signer(id string) (ssh.Signer, error) {
+// unlockKey 在宿主内解密并核对实际公钥，签名与导出使用相同的校验。
+func (s *Store) unlockKey(id string) (any, ssh.Signer, error) {
 	r, err := s.readKey(id)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	raw, err := s.protect.Open(r.Cipher)
 	if err != nil {
-		return nil, errors.New("当前 Windows 账户无法解密此私钥")
+		return nil, nil, errors.New("当前 Windows 账户无法解密此私钥")
 	}
 	defer clear(raw)
-	signer, err := ssh.ParsePrivateKey(raw)
-	if err != nil || keyID(signer.PublicKey()) != id {
-		return nil, errors.New("密钥指纹不匹配")
+	private, err := ssh.ParseRawPrivateKey(raw)
+	if err != nil {
+		return nil, nil, errors.New("密钥格式损坏")
 	}
-	return signer, nil
+	signer, err := ssh.NewSignerFromKey(private)
+	if err != nil || keyID(signer.PublicKey()) != id {
+		return nil, nil, errors.New("密钥指纹不匹配")
+	}
+	return private, signer, nil
+}
+
+// Signer 将签名器直接交给 SSH 客户端。
+func (s *Store) Signer(id string) (ssh.Signer, error) {
+	_, signer, err := s.unlockKey(id)
+	return signer, err
+}
+
+// ExportKey 只写入口令保护的 OpenSSH 私钥，不覆盖原文件或已有备份。
+func (s *Store) ExportKey(id, path, passphrase string) error {
+	if strings.TrimSpace(passphrase) == "" {
+		return errors.New("请设置导出口令")
+	}
+	if strings.EqualFold(filepath.Ext(path), ".json") {
+		return errors.New("请选择 .key 或无扩展名的文件，避免与密钥库记录冲突")
+	}
+	private, _, err := s.unlockKey(id)
+	if err != nil {
+		return err
+	}
+	pass := []byte(passphrase)
+	defer clear(pass)
+	block, err := ssh.MarshalPrivateKeyWithPassphrase(private, "", pass)
+	if err != nil {
+		return errors.New("无法加密导出私钥")
+	}
+	out, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if errors.Is(err, os.ErrExist) {
+		return errors.New("文件已存在，请选择新的文件名")
+	}
+	if err != nil {
+		return err
+	}
+	if err = pem.Encode(out, block); err == nil {
+		err = out.Sync()
+	}
+	if closeErr := out.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		os.Remove(path)
+	}
+	return err
 }

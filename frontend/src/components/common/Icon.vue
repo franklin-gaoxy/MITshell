@@ -5,6 +5,8 @@ const paths: Record<string, string> = {
   'new-tab': 'M8 13H2a.7.7 0 0 1-.7-.7V3a.7.7 0 0 1 .7-.7h10a.7.7 0 0 1 .7.7v5m0 2v5m-2.5-2.5h5',
   batch: 'M1 10V1.5h10M8 13H4V4.5h10V8M12.5 9.5v5M10 12h5',
   'add-session': 'M3 3v9m6 1H2a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v5m0 2v5m-2.5-2.5h5',
+  computer: 'M1 2h14v9H1zM5 14h6M8 11v3',
+  drive: 'M1 9l2-6h10l2 6v4H1zM1 9h14M12 11h1',
   local: 'M2.5 2.5h11v8h-11zM5 13h6m-3-2v2M5 5l1.5 1.5L5 8m3 0h2',
   keys: 'M2.5 2.5h11q1.5 0 1.5 1.5v8q0 1.5-1.5 1.5h-11Q1 13.5 1 12V4q0-1.5 1.5-1.5zM3.5 5h.7m2.2 0h.7m2.2 0h.7m2.2 0h.4M3.5 7.5h.7m2.2 0h.7m2.2 0h.7m2.2 0h.4M5 10.5h6',
   mouse: 'M3.5 6a4.5 4.5 0 0 1 9 0v4a4.5 4.5 0 0 1-9 0zM8 2v5M4 7h8',

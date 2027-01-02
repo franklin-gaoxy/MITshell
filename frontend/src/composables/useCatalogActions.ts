@@ -83,7 +83,7 @@ export function useCatalogActions(ssh: ReturnType<typeof useSSH>, profiles: Comp
     return ssh.save(update, { changes })
   }
   // 每个索引对应一份独立的表单，未选中的配置不变。
-  async function updateProfiles(indices: number[], items: Profile[]) {
+  async function updateProfiles(indices: number[], items: Profile[], password = '') {
     const list = profiles.value.slice()
     const changes: KeyChange[] = []
     const modifiedAt = Date.now()
@@ -94,6 +94,13 @@ export function useCatalogActions(ssh: ReturnType<typeof useSSH>, profiles: Comp
         changes.push({ from: credentialKey(old), to: credentialKey(next) })
       }
       list[index] = { ...next, modifiedAt }
+    }
+    if (password) {
+      const index = indices[0]
+      const previous = profiles.value[index]
+      return ssh.save({ profiles: list, sessionFolders: folders.value }, {
+        index, previous: previous ? credentialKey(previous) : '', password,
+      })
     }
     return commit(list, changes)
   }

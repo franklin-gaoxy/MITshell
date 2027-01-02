@@ -52,6 +52,25 @@ func TestPasswordRoundTripAndCipherOnDisk(t *testing.T) {
 	}
 }
 
+type emptyProtector struct{ xorProtector }
+
+func (emptyProtector) Seal([]byte) ([]byte, error) { return nil, nil }
+
+func TestEmptyCipherDoesNotReplacePassword(t *testing.T) {
+	s := open(t)
+	previous := Value{Method: Password, Password: "old"}
+	if err := s.Save("a/b", previous); err != nil {
+		t.Fatal(err)
+	}
+	broken := NewStore(s.path, emptyProtector{})
+	if err := broken.Save("a/b", Value{Method: Password, Password: "new"}); err == nil {
+		t.Fatal("空密文不能被保存为空密码")
+	}
+	if got, err := s.Load("a/b"); err != nil || got.Value != previous {
+		t.Fatal("加密失败后原凭据已改变", err)
+	}
+}
+
 func TestKeyFileRecordAndReplacement(t *testing.T) {
 	s := open(t)
 	key := Value{Method: Key, KeyFile: `C:\keys\id_ed25519`}

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
+import KeySelect from './KeySelect.vue'
 import BatchProperties from './BatchProperties.vue'
 import { useCatalogActions } from '../../composables/useCatalogActions'
 import { pastedProfile } from '../../core/catalog'
@@ -35,13 +36,13 @@ const progress = computed(() => '批量连接（' + (position.value + 1) + '/' +
 // 自动连接失败后恢复的对话框直接显示登录框，不再重复连接。
 const login = ref(panel.prompt && panel.initial ? { ...panel.initial, encoding: panel.initial.encoding ?? 'UTF-8' } : undefined)
 const password = ref('')
-const keyFile = ref(panel.prompt?.keyFile ?? '')
+const keyId = ref(panel.initial?.keyId)
 const method = ref<'password' | 'key'>(panel.prompt?.method ?? 'password')
 const cancelButton = ref<HTMLButtonElement>()
 const passwordInput = ref<HTMLInputElement>()
-const keyInput = ref<HTMLInputElement>()
+const keyInput = ref<InstanceType<typeof KeySelect>>()
 // 每台主机默认记住成功登录的方式，仍可手动取消。
-const remember = ref(true)
+const remember = ref(!prefs.readOnly)
 const saved = ref<Secret | undefined>(panel.prompt?.secret)
 const error = computed(() => ssh.error || invalid.value)
 
@@ -80,26 +81,40 @@ function properties(indices: number[]) {
   if (indices.length === 1) edit(profiles.value[indices[0]], indices[0])
   else editing.value = indices
 }
-// 新建或改动密钥关联时，点击保存并连接先持久化会话，避免只留下孤立的凭据。
-async function save(profile: Profile, connectAfter = false) {
-  if (!editor.value || invalid.value) return
+// 属性密码仅作为独立参数传递，不进入 Profile、偏好或运行标签。
+async function submitProfile(profile: Profile, save: boolean, connectAfter: boolean, value: string, persist: boolean) {
+  if (!editor.value || invalid.value || ssh.busy || loading.value) return false
   if (panel.editor?.mode === 'default') {
-    if (await ssh.save({ sessionDefaults: sessionDefaults(profile) })) ssh.cancel()
-    return
+    if (!await ssh.save({ sessionDefaults: sessionDefaults(profile) })) return false
+    ssh.cancel()
+    return true
   }
-  const index = editor.value.index < 0 ? profiles.value.length : editor.value.index
-  if (!await updateProfiles([index], [profile])) return
-  ssh.applyAppearance(profile)
-  editor.value = undefined
-  if (connectAfter) {
-    // 保留编辑器供取消登录时返回，重新提交更新同一条会话。
-    editor.value = { index, profile: profiles.value[index] }
-    await attempt(profiles.value[index])
-  } else if (panel.fresh) ssh.cancel()
+  if (save) {
+    const index = editor.value.index < 0 ? profiles.value.length : editor.value.index
+    if (!await updateProfiles([index], [profile], persist ? value : '')) return false
+    ssh.applyAppearance(profile)
+    if (!connectAfter) {
+      editor.value = undefined
+      if (panel.fresh) ssh.cancel()
+      else {
+        await nextTick()
+        catalog.value?.saved(index)
+      }
+      return true
+    }
+    profile = profiles.value[index]
+    editor.value = { index, profile }
+  }
+  if (!value) await attempt(profile)
   else {
-    await nextTick()
-    catalog.value?.saved(index)
+    // 直接使用本次输入，指纹确认期间保留它。不能因临时密码被拒而删除原凭据。
+    const result = await ssh.connect(profile, value, '')
+    if (result !== 'connected') {
+      askLogin(profile, result === 'trust' ? { method: 'password', password: value, keyFile: '' } : undefined, ssh.error)
+      remember.value = persist
+    }
   }
+  return true
 }
 // 每个会话单独读取凭据，遇到手动登录或指纹确认时等待用户操作。
 async function start(items: Profile[]) {
@@ -113,12 +128,12 @@ async function start(items: Profile[]) {
   }
   await attempt(items[0])
 }
-// 清除上一台的密码、私钥路径和指纹，避免串用。
+// 清除上一台的密码、密钥选择和指纹，避免串用。
 function resetLogin() {
   password.value = ''
-  keyFile.value = ''
+  keyId.value = undefined
   saved.value = undefined
-  remember.value = true
+  remember.value = !prefs.readOnly
   login.value = undefined
   ssh.error = ''
   ssh.fingerprint = ''
@@ -143,9 +158,9 @@ function askLogin(profile: Profile, secret?: Secret, error = '') {
   login.value = { ...profile, encoding: profile.encoding ?? 'UTF-8' }
   // 只在指纹确认期间复用原凭据，重试时不能覆盖用户重新选择的密钥。
   saved.value = ssh.fingerprint ? secret : undefined
-  remember.value = true
+  remember.value = !prefs.readOnly
   password.value = ''
-  keyFile.value = secret?.method === 'key' && !secret.keyFile.startsWith('managed:') ? secret.keyFile : ''
+  keyId.value = profile.keyId
 }
 // 双击会话时优先用记住的凭据直连；没有记住、被拒绝或需要核对指纹时才弹登录框。
 async function attempt(profile: Profile): Promise<void> {
@@ -186,14 +201,14 @@ async function connect() {
   // 核对指纹的第二次连接沿用发起连接时的凭据，不读取输入框。
   const reuse = !!saved.value && !!ssh.fingerprint
   const secret: Secret = reuse ? saved.value! : method.value === 'key'
-    ? { method: 'key', password: '', keyFile: keyFile.value.trim() }
+    ? { method: 'key', password: '', keyFile: keyId.value ? 'managed:' + keyId.value : '' }
     : { method: 'password', password: password.value, keyFile: '' }
-  if (!reuse && secret.method === 'key' && !secret.keyFile) { ssh.error = '请选择私钥文件'; keyInput.value?.focus(); return }
+  if (!reuse && secret.method === 'key' && !secret.keyFile) { ssh.error = '请选择或导入用户密钥'; keyInput.value?.focus(); return }
   // 指纹确认时沿用原凭据。手动登录只在成功后提交，不保存取消或失败的尝试。
   const outcome = await ssh.connect({ ...profile }, secret.password, secret.keyFile, reuse ? undefined : remember.value)
   if (!ssh.fingerprint) {
     password.value = ''
-    if (outcome === 'connected') keyFile.value = ''
+    if (outcome === 'connected') keyId.value = undefined
   }
   await nextTick()
   if (outcome === 'connected') {
@@ -215,11 +230,6 @@ function cancel() {
   else if (removing.value !== undefined) removing.value = undefined
   else if (editor.value && !panel.fresh) editor.value = undefined
   else ssh.cancel()
-}
-async function pickKey() {
-  if (ssh.busy) return
-  try { keyFile.value = await ssh.host.pickKeyFile() || keyFile.value }
-  catch (e) { ssh.error = String(e) }
 }
 </script>
 
@@ -250,8 +260,8 @@ async function pickKey() {
   <BatchSessionDialog v-if="batch" :keys="ssh.host.keys" :initial="batch" :profiles="profiles" :groups="groups" :busy="ssh.busy"
     :error="error" :submit="createBatch" @clear-error="ssh.error = ''" @cancel="cancel" />
   <SessionProperties v-if="editor" :logs="ssh.host.logs" :directory="ssh.host.directory" :keys="ssh.host.keys" :initial="editor.profile" :mode="panel.editor?.mode" :editing="editor.index >= 0"
-    :groups="groups" :busy="ssh.busy" :error="login ? '' : error"
-    @save="save" @browse="emit('browse', $event)" @login="attempt" @save-connect="save($event, true)" @cancel="cancel" />
+    :groups="groups" :busy="ssh.busy || loading || !!login" :error="login ? '' : error"
+    :submit-profile="submitProfile" @browse="emit('browse', $event)" @cancel="cancel" />
   <DialogFrame v-if="removing !== undefined" title="删除会话" class="ssh-confirm" @cancel="cancel">
     <div class="message">确定删除所选的 {{ removing.length }} 个会话及其已保存的凭据？现有连接不受影响。
       <div v-for="i in removing" :key="i">{{ profiles[i]?.group ? profiles[i].group + '\\' : '' }}{{ profiles[i]?.name }}</div>
@@ -289,18 +299,13 @@ async function pickKey() {
           <label>密码<input ref="passwordInput" v-model="password" type="password" autocomplete="off"
             autofocus :disabled="ssh.busy" :placeholder="remember ? '登录成功后加密保存' : '仅本次连接使用'"
             @keydown.enter.prevent="!$event.isComposing && !$event.repeat && connect()"></label>
-          <label class="check"><input v-model="remember" type="checkbox" :disabled="ssh.busy">记住密码(R)</label>
+          <label class="check"><input v-model="remember" type="checkbox" :disabled="ssh.busy || prefs.readOnly">记住密码(R)</label>
           <small>登录成功后使用 Windows 账户加密保存。取消勾选可仅用于本次登录。</small>
         </template>
         <template v-else>
-          <label>私钥文件(K):<div class="key-file">
-            <input ref="keyInput" v-model="keyFile" aria-keyshortcuts="Alt+K" aria-label="私钥文件"
-              :disabled="ssh.busy" placeholder="选择或输入私钥路径" spellcheck="false"
-              @keydown.enter.prevent="!$event.isComposing && !$event.repeat && connect()">
-            <button :disabled="ssh.busy" @click="pickKey">浏览…</button>
-          </div></label>
-          <label class="check"><input v-model="remember" type="checkbox" :disabled="ssh.busy">记住私钥路径(R)</label>
-          <small>记住后将使用此文件自动登录，请保留原文件。也可在会话属性中选择托管密钥。</small>
+          <KeySelect ref="keyInput" v-model="keyId" :port="ssh.host.keys" key-only :inert="ssh.busy" @update:model-value="ssh.error = ''" />
+          <label class="check"><input v-model="remember" type="checkbox" :disabled="ssh.busy || prefs.readOnly">记住此密钥(R)</label>
+          <small>导入的私钥会加密保存在密钥管理器中。勾选后，登录成功时将此密钥关联到会话。</small>
         </template>
       </template>
       <div v-if="ssh.error" class="warn" role="alert">{{ ssh.error }}</div>

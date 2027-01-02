@@ -30,7 +30,7 @@ func TestRejectInvalid(t *testing.T) {
 	for _, in := range []Input{
 		{2, "demo-a", "terminal", "x"}, {1, "", "terminal", "x"}, {1, "bad id", "terminal", "x"},
 		{1, "Demo", "terminal", "x"}, {1, "-lead", "terminal", "x"}, {1, strings.Repeat("a", 65), "terminal", "x"},
-		{1, "demo-b", "exec", "x"},
+		{1, "demo-b", "exec", "x"}, {1, "demo-b", "keepalive", "x\r"}, {1, "demo-b", "keepalive", "\x1b"},
 	} {
 		if _, err := (Echo{}).Send(in); err == nil {
 			t.Fatalf("accepted %#v", in)

@@ -24,7 +24,7 @@ core/delivery.ts → core/send.ts →  Transport.send(Input)  →  Receipt
 
 ## SFTP 通道
 
-files 动作锁定原会话。FileDialog 通过 FilePort 调用 transfer_desktop.go，普通传输和创建工作副本共用窗口级 transferSlot。Gate 在分块边界等待恢复，取消上下文也能解除等待。LocalView 接受主目录、用户输入的本机绝对路径、原生目录选择结果和已列出的子目录。前端可展示本地目录路径，双栏传输只提交浏览令牌和单项名称。宿主复查目录、会话、类型和文件身份。文件字节不经过 WebView、命令分发或终端日志。双栏 sftp-progress 带会话、已传字节、总字节和任务 ID。
+files 动作锁定原会话。FileDialog 通过 FilePort 调用 transfer_desktop.go，普通传输和创建工作副本共用窗口级 transferSlot。Gate 在分块边界等待恢复，取消上下文也能解除等待。ListLocalPlaces 只查询 Windows 位置和驱动器元数据。前端选择「此电脑」时清空当前传输目标，选中实际路径后仍调用 ListLocal 获取新令牌。LocalView 接受主目录、用户输入的本机绝对路径、原生目录选择结果和已列出的子目录。前端可展示本地目录路径，双栏传输只提交浏览令牌和单项名称。宿主复查目录、会话、类型和文件身份。文件字节不经过 WebView、命令分发或终端日志。双栏 sftp-progress 带会话、已传字节、总字节和任务 ID。
 
 internal/transfer/transfer.go 的 withFiles 在已认证 ssh.Client 上为每次操作打开独立子通道，使用 github.com/pkg/sftp。传输分块核对长度和关闭结果，先写随机 .part，成功后改名。远端使用普通 SFTP Rename，本地 Windows 用 MoveFile，均禁止覆盖。用户取消或断线可能留下临时文件。MCP 未新增文件权限。
 
@@ -76,7 +76,11 @@ session.Manager 在每个连接上仅允许一个 Read，最多 32 KiB。xterm �
 
 桌面与 MCP 共用 internal/prefs.OpenLocation 和 NewDirectoryStore。location.go 管目录切换和进程锁，sessions.go 的 Migrate、expand、saveTree 负责 v3 迁移、目录读取、临时目录交换及备份。对外仍提供 profiles 和 sessionFolders 两个内存字段，普通偏好写入不重建未变更的目录。revision 和目录摘要防止覆盖其他窗口或文件系统修改。设置和目录分别替换，断电中断时应先核对 Sessions、Sessions.bak 与设置备份。测试见 internal/prefs/directory_test.go。
 
-internal/secrets/keys.go 在宿主生成或导入密钥，DPAPI 加密后保存。storage_desktop.go 仅向界面提供公钥元数据。session.Manager.KeyAuth 将 managed: 引用交给 Store.Signer 解密签名，兼容原有本地私钥路径。批量密钥会话直接走普通保存，密码批次使用独立凭据接口。测试见 keys_desktop_test.go、frontend/tests/toolbar.test.ts。
+单会话属性通过 Bridge.SaveSessionPassword 单独提交密码。凭据库在同一把锁内处理新建、覆盖或改名，若偏好保存冲突则还原凭据。编辑器不读取旧密码。默认模板不接受密码和密钥。
+
+SSH 保活通过独立的全局请求发送，生命周期随当前连接结束。TCP 选项在拨号时应用。空闲文本由 core/keepAlive.ts 按运行 ID 计时，经 createDelivery 和 createDispatcher 发送，来源为 `keepalive`，不追加回车。排队期间有新活动或断开时取消本次发送。
+
+internal/secrets/keys.go 在宿主生成或导入密钥，DPAPI 加密后保存。storage_desktop.go 的密钥列表仅向界面提供公钥元数据。ExportKey 通过系统另存为对话框取得路径，在宿主核对密钥标识后用独立口令生成 OpenSSH 加密文件，排他创建，私钥明文不经过前端。session.Manager.KeyAuth 将 managed: 引用交给 Store.Signer 解密签名，兼容原有本地私钥路径。批量密钥会话直接走普通保存，密码批次使用独立凭据接口。测试见 keys_desktop_test.go、frontend/tests/toolbar.test.ts。
 
 会话窗口由 useCatalogSelection 按原行键和可见排序维护选区，core/catalog.ts 从 profiles 与 sessionFolders 计算目录。useCatalogActions 通过 useSSH.save 提交整批设置。会话改名、移动或删除时，Bridge.SaveCatalogPreferences 将来源和目标标识传给 internal/secrets.Store.UpdateCatalog，在原凭据文件锁内迁移或删除密文，拒绝覆盖既有目标，配置写入失败时回滚。两个文件间仍有异常断电窗口。复制粘贴只传公开字段。
 

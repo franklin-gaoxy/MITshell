@@ -47,16 +47,46 @@ func (s *Store) UpdateCatalog(changes []KeyChange, saveProfiles func() error) er
 		if !changed {
 			return saveProfiles()
 		}
-		if err := s.write(f); err != nil {
-			return err
-		}
-		if err := saveProfiles(); err != nil {
-			f.Entries = previous
-			if rollback := s.write(f); rollback != nil {
-				return errors.New("配置保存失败，凭据未能还原，请检查磁盘和凭据文件")
-			}
-			return err
-		}
-		return nil
+		return s.commitCatalog(f, previous, saveProfiles)
 	})
+}
+
+// SaveProfilePassword 同时提交会话和单独加密的凭据。空来源表示新建。
+func (s *Store) SaveProfilePassword(from, to, password string, saveProfiles func() error) error {
+	if from == "" {
+		return s.CreatePasswords([]string{to}, password, saveProfiles)
+	}
+	if !validKey(from) || !validKey(to) || password == "" || len(password) > 4096 || saveProfiles == nil {
+		return errors.New("请检查会话标识和密码长度")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.withFile(func(f *file) error {
+		if _, exists := f.Entries[to]; from != to && exists {
+			return errors.New("目标已有同名凭据，请更换名称或文件夹")
+		}
+		cipher, err := s.protect.Seal([]byte(password))
+		if err != nil || len(cipher) == 0 {
+			return errors.New("无法加密会话密码")
+		}
+		previous := f.Entries
+		f.Entries = maps.Clone(previous)
+		delete(f.Entries, from)
+		f.Entries[to] = record{Method: Password, Cipher: cipher}
+		return s.commitCatalog(f, previous, saveProfiles)
+	})
+}
+
+func (s *Store) commitCatalog(f *file, previous map[string]record, saveProfiles func() error) error {
+	if err := s.write(f); err != nil {
+		return err
+	}
+	if err := saveProfiles(); err != nil {
+		f.Entries = previous
+		if rollback := s.write(f); rollback != nil {
+			return errors.New("配置保存失败，凭据未能还原，请检查磁盘和凭据文件")
+		}
+		return err
+	}
+	return nil
 }

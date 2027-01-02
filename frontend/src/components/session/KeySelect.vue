@@ -3,8 +3,10 @@ import { onMounted, ref } from 'vue'
 import type { KeyInfo, KeyPort } from '../../adapters/host'
 import KeyManager from './KeyManager.vue'
 
-const props = defineProps<{ port: KeyPort }>()
+const props = defineProps<{ port: KeyPort; keyOnly?: boolean }>()
 const model = defineModel<string>()
+const select = ref<HTMLSelectElement>()
+defineExpose({ focus: () => select.value?.focus() })
 const items = ref<KeyInfo[]>([])
 const dialog = ref<'list' | 'import'>()
 const error = ref('')
@@ -26,13 +28,13 @@ function choose(key: KeyInfo) {
 <template>
   <div class="key-select">
     <label>用户密钥
-      <select v-model="model" aria-label="用户密钥">
-        <option :value="undefined">密码或登录时选择</option>
+      <select ref="select" v-model="model" aria-keyshortcuts="Alt+K" aria-label="用户密钥">
+        <option :value="undefined">{{ keyOnly ? '请选择或导入密钥' : '密码或登录时选择' }}</option>
         <option v-if="model && !items.some(item => item.id === model)" :value="model">原密钥不可用</option>
         <option v-for="key in items" :key="key.id" :value="key.id">{{ key.name }}（{{ key.algorithm }}）</option>
       </select>
     </label>
-    <button type="button" title="从本地添加私钥" @click="dialog = 'import'">添加…</button>
+    <button type="button" title="从本地导入私钥" @click="dialog = 'import'">导入…</button>
     <button type="button" title="打开密钥管理" @click="dialog = 'list'">管理…</button>
     <div v-if="error" role="alert" class="warn">{{ error }}</div>
     <Teleport to="main">

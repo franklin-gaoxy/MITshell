@@ -8,6 +8,7 @@ import { actions, type Action } from '../core/actions'
 import { effectiveTable, formatChord, menuMnemonic, parseChord, resolveKey, type KeyContext } from '../core/keys'
 import { sendPrompts, type Prompt } from '../core/prompts'
 import type { Intent } from '../core/send'
+import { createIdleSender } from '../core/keepAlive'
 import { createDelivery } from '../core/delivery'
 import { resolveCommand, type Command } from '../core/commands'
 import { useCommands } from './useCommands'
@@ -74,7 +75,11 @@ export function useShell() {
   const selected = ref(false)
   const terms = new Map<Id, Terminal>()
   const logs = useLogs(host, notice)
-  const ssh = useSSH(host, terms, activate, notice, (id, data) => ai.output(id, data))
+  const idle = createIdleSender(async (intent): Promise<void> => { await dispatch(intent) }, id => {
+    const s = ws.session(id)
+    return !!s?.connected && !s.ai && !modal() && terms.has(id)
+  })
+  const ssh = useSSH(host, terms, activate, notice, idle, (id, data) => ai.output(id, data))
   const table = computed(/* 合并用户主键位 */ () => effectiveTable(prefs.preview.keyBindings))
   const keyManager = ref(false)
   const about = ref(false)
@@ -228,7 +233,10 @@ export function useShell() {
     async intent => (await dispatch(intent)).ok, notice, async id => { await run('close-tab', id) })
   const dispatch = createDelivery({
     send(input) {
-      if (input.source !== 'ai') ai.human(input.sessionId)
+      if (input.source !== 'keepalive') {
+        idle.touch(input.sessionId)
+        if (input.source !== 'ai') ai.human(input.sessionId)
+      }
       return host.transport.send(input)
     },
   }, (ids, multiline, text, execute, source) => new Promise(resolve => {
@@ -487,6 +495,7 @@ export function useShell() {
   })
   // 销毁窗口时清理监听与未决确认。
   onBeforeUnmount(() => {
+    idle.dispose()
     answer(false)
     window.removeEventListener('keydown', keydown, true)
     document.removeEventListener('fullscreenchange', syncScreen)

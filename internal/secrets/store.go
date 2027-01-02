@@ -32,7 +32,7 @@ type Value struct {
 // LoadReply 返回给前端：found 为 false 表示没有记住的凭据。
 type LoadReply struct {
 	Value Value `json:"value"`
-	Found bool   `json:"found"`
+	Found bool  `json:"found"`
 }
 
 // Protector 加解密密码；实现位于桌面入口层，测试使用可预测的替代。
@@ -122,6 +122,7 @@ func (s *Store) Load(key string) (LoadReply, error) {
 			return LoadReply{}, ErrUnreadable
 		}
 		v.Password = string(plain)
+		clear(plain)
 	}
 	if err := v.validate(); err != nil {
 		return LoadReply{}, ErrUnreadable
@@ -142,9 +143,14 @@ func (s *Store) Save(key string, v Value) error {
 	r := record{Method: v.Method, KeyFile: v.KeyFile}
 	// 空密码同样表示“已记住”：服务器允许无认证登录时，重连不再提示输入。
 	if v.Method == Password && v.Password != "" {
-		sealed, err := s.protect.Seal([]byte(v.Password))
+		plain := []byte(v.Password)
+		defer clear(plain)
+		sealed, err := s.protect.Seal(plain)
 		if err != nil {
 			return fmt.Errorf("无法加密保存密码：%w", err)
+		}
+		if len(sealed) == 0 {
+			return errors.New("密码加密结果为空，未保存")
 		}
 		r.Cipher = sealed
 	}

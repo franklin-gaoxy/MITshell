@@ -25,17 +25,19 @@ import (
 )
 
 type Request struct {
-	Name     string `json:"name"`
-	Group    string `json:"group"`
-	Encoding string `json:"encoding"`
-	Host     string `json:"host"`
-	Port     int    `json:"port"`
-	User     string `json:"user"`
-	Password string `json:"password"`
-	KeyFile  string `json:"keyFile"`
-	Trust    string `json:"trust"`
-	Cols     int    `json:"cols"`
-	Rows     int    `json:"rows"`
+	KeepAliveSeconds int    `json:"keepAliveSeconds"`
+	TCPKeepAlive     bool   `json:"tcpKeepAlive"`
+	Name             string `json:"name"`
+	Group            string `json:"group"`
+	Encoding         string `json:"encoding"`
+	Host             string `json:"host"`
+	Port             int    `json:"port"`
+	User             string `json:"user"`
+	Password         string `json:"password"`
+	KeyFile          string `json:"keyFile"`
+	Trust            string `json:"trust"`
+	Cols             int    `json:"cols"`
+	Rows             int    `json:"rows"`
 }
 type Result struct {
 	ID          string `json:"id"`
@@ -46,19 +48,23 @@ type Result struct {
 var ErrAuthenticate = errors.New("SSH 认证未完成，请检查用户名、密码、密钥和服务器认证方式")
 
 type remote struct {
-	writing   sync.Mutex
-	unpublish func()
-	record    recorder
-	reading   sync.Mutex
-	conn      net.Conn
-	input     io.Writer
-	client    *ssh.Client
-	shell     *ssh.Session
-	output    io.ReadCloser
-	codec     encoding.Encoding
+	stopKeepAlive context.CancelFunc
+	writing       sync.Mutex
+	unpublish     func()
+	record        recorder
+	reading       sync.Mutex
+	conn          net.Conn
+	input         io.Writer
+	client        *ssh.Client
+	shell         *ssh.Session
+	output        io.ReadCloser
+	codec         encoding.Encoding
 }
 
 func (r *remote) close() {
+	if r.stopKeepAlive != nil {
+		r.stopKeepAlive()
+	}
 	if r.unpublish != nil {
 		r.unpublish()
 	}
@@ -194,7 +200,7 @@ func (m *Manager) Connect(ctx context.Context, req Request) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	if !validSize(req.Cols, req.Rows) || req.Port < 1 || req.Port > 65535 || req.Host == "" || len(req.Host) > 253 ||
+	if req.KeepAliveSeconds < 0 || req.KeepAliveSeconds > 86400 || !validSize(req.Cols, req.Rows) || req.Port < 1 || req.Port > 65535 || req.Host == "" || len(req.Host) > 253 ||
 		strings.ContainsAny(req.Host, " \t\r\n/@[]\\\x00") || strings.TrimSpace(req.User) == "" || strings.ContainsAny(req.User, "\r\n\x00") {
 		return Result{}, errors.New("SSH 连接参数无效")
 	}
@@ -207,7 +213,11 @@ func (m *Manager) Connect(ctx context.Context, req Request) (Result, error) {
 	addr := net.JoinHostPort(host, strconv.Itoa(req.Port))
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", addr)
+	dialer := net.Dialer{KeepAlive: -1}
+	if req.TCPKeepAlive {
+		dialer.KeepAliveConfig = net.KeepAliveConfig{Enable: true}
+	}
+	conn, err := dialer.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return Result{}, errors.New("无法连接，请检查主机和端口")
 	}
@@ -286,16 +296,44 @@ func (m *Manager) Connect(ctx context.Context, req Request) (Result, error) {
 		return Result{}, disconnected
 	}
 	r.unpublish = prefs.Publish(filepath.Dir(m.dir), prefs.Live{PID: os.Getpid(), SessionID: id, Name: req.Name, Group: req.Group, Host: req.Host, User: req.User, Port: req.Port, Encoding: req.Encoding})
+	if req.KeepAliveSeconds > 0 {
+		// 握手超时与会话寿命不同，保活随本次连接结束。
+		lifetime, stopKeepAlive := context.WithCancel(context.Background())
+		r.stopKeepAlive = stopKeepAlive
+		go sendKeepAlive(lifetime, client, time.Duration(req.KeepAliveSeconds)*time.Second)
+	}
 	m.active[id] = r
 	m.mu.Unlock()
 	owned = true
 	go func() {
 		shell.Wait()
+		if r.stopKeepAlive != nil {
+			r.stopKeepAlive()
+		}
 		r.unpublish()
 		writer.Close()
 		client.Close()
 	}()
 	return Result{ID: id}, nil
+}
+
+// SSH 全局请求不进入终端输入、历史或输出日志，也不依赖服务器应答。
+func sendKeepAlive(ctx context.Context, client *ssh.Client, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if ctx.Err() != nil {
+				return
+			}
+			if _, _, err := client.SendRequest("keepalive@openssh.com", false, nil); err != nil {
+				return
+			}
+		}
+	}
 }
 
 func (m *Manager) get(id string) *remote {

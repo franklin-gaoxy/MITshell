@@ -1,6 +1,7 @@
 import { nextTick, reactive, ref } from 'vue'
 import type { Terminal } from '@xterm/xterm'
 import type { createHost } from '../adapters/host'
+import { keepAliveDefaults, type createIdleSender } from '../core/keepAlive'
 import { useWorkspace } from '../core/workspace'
 import { usePreferences } from '../core/settings'
 import { endpoint, newProfile, profileError, profilesError, type Profile, type SessionDefaults } from '../core/ssh'
@@ -8,10 +9,11 @@ import { credentialKey, normalizeSecret, rejected, rejectedKeyMessage, rejectedM
 
 // prompt 表示对话框恢复后直接显示登录框，不再自动重连。
 type PropertyEditor = { index: number; profile: Profile; mode: 'current' | 'default' | 'saved' }
-type Panel = { saved?: boolean; multiple?: boolean; editor?: PropertyEditor; anchor: string; fresh: boolean; initial?: Profile; reconnect: boolean; prompt?: { method: Secret['method']; secret?: Secret; keyFile?: string } }
+type Panel = { saved?: boolean; multiple?: boolean; editor?: PropertyEditor; anchor: string; fresh: boolean; initial?: Profile; reconnect: boolean; prompt?: { method: Secret['method']; secret?: Secret } }
 
 export function useSSH(host: ReturnType<typeof createHost>, terms: Map<string, Terminal>,
-  activate: (id: string) => void, notice: (err: unknown) => void, output?: (id: string, data: Uint8Array) => void) {
+  activate: (id: string) => void, notice: (err: unknown) => void, idle: ReturnType<typeof createIdleSender>,
+  output?: (id: string, data: Uint8Array) => void) {
   const ws = useWorkspace()
   const prefs = usePreferences()
   const port = host.ssh
@@ -61,7 +63,11 @@ export function useSSH(host: ReturnType<typeof createHost>, terms: Map<string, T
     const session = ws.session(current.anchor)
     if (!session) return
     session.display = { ...profile.display }
-    if (endpoint(session.profile) === endpoint(profile)) session.profile.logging = profile.logging && { ...profile.logging }
+    if (endpoint(session.profile) === endpoint(profile)) {
+      session.profile.logging = profile.logging && { ...profile.logging }
+      session.profile.keepAlive = profile.keepAlive && { ...profile.keepAlive }
+      session.profile.keyId = profile.keyId
+    }
   }
   function cancel() {
     if (busy.value) return
@@ -70,7 +76,7 @@ export function useSSH(host: ReturnType<typeof createHost>, terms: Map<string, T
     if (last) void nextTick(() => activate(last))
   }
   async function save(update: { sessionDefaults: SessionDefaults } | { profiles: Profile[]; sessionFolders?: string[] } | { sessionFolders: string[] } | { showSessionsOnStartup: boolean },
-    batch?: { count: number; password: string } | { changes: KeyChange[] }) {
+    batch?: { index: number; previous: string; password: string } | { count: number; password: string } | { changes: KeyChange[] }) {
     if (busy.value) return false
     busy.value = true
     error.value = ''
@@ -79,7 +85,9 @@ export function useSSH(host: ReturnType<typeof createHost>, terms: Map<string, T
       const port = batch ? {
         ...host.preferences,
         save: (global: Record<string, unknown>) => 'changes' in batch
-          ? host.saveCatalog(global, batch.changes) : host.saveBatch(global, batch.count, batch.password),
+          ? host.saveCatalog(global, batch.changes)
+          : 'index' in batch ? host.saveSessionPassword(global, batch.index, batch.previous, batch.password)
+            : host.saveBatch(global, batch.count, batch.password),
       } : host.preferences
       await prefs.update(port, update)
       return true
@@ -117,7 +125,9 @@ export function useSSH(host: ReturnType<typeof createHost>, terms: Map<string, T
       }
       const term = terms.get(anchor)
       const { host, port: sshPort, user } = profile
+      const keep = profile.keepAlive ?? keepAliveDefaults()
       const result = await port.ConnectSSH({ name: profile.name, group: profile.group, host, port: sshPort, user, encoding: profile.encoding ?? 'UTF-8', password, keyFile,
+        keepAliveSeconds: keep.ssh ? keep.interval : 0, tcpKeepAlive: keep.tcp,
         trust: fingerprint.value, // 首个标签在 SSH 建立后才挂载，挂载时立即同步实测行列。
         cols: term?.cols ?? 80, rows: term?.rows ?? 24 })
       if (result.fingerprint) {
@@ -140,6 +150,7 @@ export function useSSH(host: ReturnType<typeof createHost>, terms: Map<string, T
         await port.CloseSSH(result.id)
         throw new Error('原标签已失效')
       }
+      idle.start(result.id, keep)
       if (log) {
         const attached = ws.session(result.id)!
         attached.log = log
@@ -163,9 +174,7 @@ export function useSSH(host: ReturnType<typeof createHost>, terms: Map<string, T
       if (hide && placeholder && outcome === 'failed') terms.get(anchor)?.writeln('\r\n[' + error.value.replace(/^Error: /, '') + ']')
       // 其余情况恢复登录框要求输入，随后输入的凭据连接到同一标签。
       if (hide && !(placeholder && outcome === 'failed' && !current.initial)) {
-        panel.value = { ...current, anchor, initial: profile, prompt: keyFile
-          ? { method: 'key', keyFile: keyFile.startsWith('managed:') ? '' : keyFile }
-          : { method: 'password' } }
+        panel.value = { ...current, anchor, initial: profile, prompt: { method: keyFile ? 'key' : 'password' } }
       }
       return outcome
     } finally { busy.value = false; connecting.value = '' }
@@ -195,16 +204,19 @@ export function useSSH(host: ReturnType<typeof createHost>, terms: Map<string, T
     const index = (list as Profile[]).findIndex(p => credentialKey(p) === credentialKey(profile) && endpoint(p) === endpoint(profile))
     if (index < 0) return
     if (!persist) return
-    if (!await remember(profile, secret)) return
-    // 原托管密钥被拒后，改用密码或文件成功时解除旧引用，避免下一次仍优先尝试旧密钥。
-    if (!list[index].keyId) return
+    // 手动选中的密钥只保存公钥标识。密码仍写入独立的加密凭据库。
+    const keyId = /^managed:([a-f0-9]{64})$/.exec(secret.keyFile)?.[1]
+    if (secret.method === 'key' && !keyId) return
+    if (secret.method === 'password' && !await remember(profile, secret)) return
+    if (list[index].keyId === keyId) return
     try {
       const profiles = list.slice()
       profiles[index] = { ...profiles[index], modifiedAt: Date.now() }
-      delete profiles[index].keyId
+      if (keyId) profiles[index].keyId = keyId
+      else delete profiles[index].keyId
       await prefs.update(host.preferences, { profiles })
       const active = ws.session(id)
-      if (active) delete active.profile.keyId
+      if (active) active.profile.keyId = keyId
     } catch (err) { notice(new Error('已连接，但会话密钥关联未更新：' + String(err))) }
   }
   // 记住本次实际使用的认证方式，不在设置中保存密码或私钥内容。
@@ -235,6 +247,7 @@ export function useSSH(host: ReturnType<typeof createHost>, terms: Map<string, T
   }
 
   function disconnect(id: string) {
+    idle.stop(id)
     const s = ws.session(id)
     if (!s?.connected) return
     s.connected = false
@@ -250,6 +263,7 @@ export function useSSH(host: ReturnType<typeof createHost>, terms: Map<string, T
         const data = await port.ReadSSH(id)
         if (!data || !ws.session(id)?.connected || terms.get(id) !== term) break
         const bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0))
+        idle.touch(id)
         output?.(id, bytes)
         await new Promise<void>(done => term.write(bytes, done))
       }

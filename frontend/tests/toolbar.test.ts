@@ -12,13 +12,13 @@ import { newProfile, sessionDefaults } from '../src/core/ssh'
 
 // 使用内存偏好与模拟宿主，不加载桌面绑定或真实终端。
 const host = vi.hoisted(() => ({
-  keys: { ListKeys: vi.fn(), CreateKey: vi.fn(), PickPrivateKey: vi.fn(), ImportKey: vi.fn() },
+  keys: { ListKeys: vi.fn(), CreateKey: vi.fn(), PickPrivateKey: vi.fn(), ImportKey: vi.fn(), ExportKey: vi.fn() },
   directory: { DataDirectory: vi.fn(), PickDataDirectory: vi.fn(), SavePreferencesAt: vi.fn() },
-  saveCatalog: vi.fn(), saveBatch: vi.fn(), titleTheme: vi.fn(), onLogFailure: () => vi.fn(),
+  saveSessionPassword: vi.fn(), saveCatalog: vi.fn(), saveBatch: vi.fn(), titleTheme: vi.fn(), onLogFailure: () => vi.fn(),
   onAI: vi.fn(), replyAI: vi.fn(),
   logs: { PickLogDirectory: vi.fn(), StartLog: vi.fn(), PauseLog: vi.fn(), StopLog: vi.fn() },
   transport: { send: vi.fn() },
-  files: { PauseTransfer: vi.fn(), EditRemote: vi.fn(), ListRemoteEdits: vi.fn(), StopRemoteEdit: vi.fn(), PickEditor: vi.fn(), ListLocal: vi.fn(), TransferItem: vi.fn(), BatchRemote: vi.fn(), ListRemote: vi.fn(), TransferFile: vi.fn(), TransferFolder: vi.fn(), ChangeRemote: vi.fn(), CancelTransfer: vi.fn() },
+  files: { PauseTransfer: vi.fn(), EditRemote: vi.fn(), ListRemoteEdits: vi.fn(), StopRemoteEdit: vi.fn(), PickEditor: vi.fn(), ListLocalPlaces: vi.fn(), ListLocal: vi.fn(), TransferItem: vi.fn(), BatchRemote: vi.fn(), ListRemote: vi.fn(), TransferFile: vi.fn(), TransferFolder: vi.fn(), ChangeRemote: vi.fn(), CancelTransfer: vi.fn() },
   onFileProgress: vi.fn(),
   preferences: { load: vi.fn(), save: vi.fn() },
   secrets: { LoadSecret: vi.fn(), SaveSecret: vi.fn(), DeleteSecret: vi.fn() },
@@ -52,6 +52,7 @@ beforeEach(async () => {
   host.files.ListLocal.mockReset()
   saved = { showSessionsOnStartup: false, profiles: [first, other] }
   host.keys.ListKeys.mockResolvedValue([])
+  host.saveSessionPassword.mockImplementation(async value => { saved = value })
   host.saveCatalog.mockImplementation(/* 模拟凭据和设置共同提交 */ async value => { saved = value })
   host.saveBatch.mockImplementation(/* 模拟桌面批量提交 */ async value => { saved = value })
   host.preferences.load.mockImplementation(async () => ({ global: saved }))
@@ -165,6 +166,73 @@ it('终端右键按会话控制日志和清屏', async () => {
   clickText('.dropdown', '清除屏幕和滚动缓冲区')
   expect(term.write).toHaveBeenCalledWith('\x1b[3J\x1b[2J\x1b[H')
   expect(host.transport.send).not.toHaveBeenCalled()
+})
+
+it('本地地址栏可切换常用目录和磁盘，此电脑不沿用原传输目标', async () => {
+  useWorkspace().attach('ssh-places', first, '', false)
+  const entry = { name: 'test.txt', regular: true, directory: false, size: 2, modified: 0 }
+  host.files.ListRemote.mockResolvedValue({ path: '/home', entries: [entry] })
+  host.files.ListLocal.mockImplementation(async (_id: string, _token: string, _action: string, name: string) => ({
+    token: 'local', path: name || 'C:\\home', entries: [entry], parent: name !== 'D:\\',
+  }))
+  host.files.ListLocalPlaces.mockResolvedValue([
+    { name: '桌面', kind: 'desktop', path: 'D:\\Desktop' },
+    { name: '此电脑', kind: 'computer', path: '' },
+    { name: '系统 (C:)', kind: 'drive', path: 'C:\\' },
+    { name: '数据 (D:)', kind: 'drive', path: 'D:\\' },
+    { name: '下载', kind: 'download', path: 'H:\\Downloads' },
+  ])
+  await nextTick()
+  button('[aria-label="文件上传与下载（SFTP）"]').click()
+  await settle()
+  const input = root.querySelector<HTMLInputElement>('.local-path input')!
+  const key = (key: string) => input.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
+  const arrow = button('[aria-label="本地常用位置"]')
+  arrow.click()
+  await settle()
+  expect(root.querySelectorAll('.local-path [role=option]')).toHaveLength(5)
+  key('Escape')
+  await nextTick()
+  expect(root.querySelector('.local-path [role=listbox]')).toBeNull()
+  expect(input.value).toBe('C:\\home')
+  key('ArrowDown')
+  await settle()
+  key('End')
+  key('Enter')
+  await settle()
+  expect(input.value).toBe('H:\\Downloads')
+  expect(host.files.ListLocal).toHaveBeenLastCalledWith('ssh-places', 'local', 'path', 'H:\\Downloads')
+  button('.local-list button').click()
+  button('.file-list button[aria-pressed]').click()
+  await nextTick()
+  expect(button('.remote .pane-name button').disabled).toBe(false)
+  arrow.click()
+  await settle()
+  button('.local-path .computer').click()
+  await settle()
+  expect(input.value).toBe('此电脑')
+  expect(root.querySelectorAll('.drive-list button')).toHaveLength(2)
+  expect(button('.remote .pane-name button').disabled).toBe(true)
+  expect(button('.local .pane-name button').disabled).toBe(true)
+  button('.drive-list button:last-child').click()
+  await settle()
+  expect(host.files.ListLocal).toHaveBeenLastCalledWith('ssh-places', '', 'path', 'D:\\')
+  expect(input.value).toBe('D:\\')
+  arrow.click()
+  await settle()
+  host.files.ListLocal.mockRejectedValueOnce(new Error('无法访问'))
+  button('.local-path .download').click()
+  await settle()
+  expect(root.querySelector('.list-error')?.textContent).toContain('无法访问')
+  expect(button('.remote .pane-name button').disabled).toBe(true)
+  key('Escape')
+  await nextTick()
+  expect(input.value).toBe('D:\\')
+  button('[aria-label="本地上一级目录"]').click()
+  await settle()
+  expect(input.value).toBe('此电脑')
+  expect(host.files.TransferItem).not.toHaveBeenCalled()
+  expect(host.files.ListRemote).toHaveBeenCalledTimes(1)
 })
 
 // 地址栏确认新目录后才能传输，编辑始终绑定初始连接。
@@ -1102,6 +1170,89 @@ it('批量新建切到密钥后不保存密码，连接使用稳定引用', asyn
   expect(host.ssh.ConnectSSH).toHaveBeenCalledWith(expect.objectContaining({ password: '', keyFile: 'managed:' + sampleKey.id }))
 })
 
+async function preparePassword() {
+  button('[aria-label="新建会话"]').click()
+  await settle()
+  for (const [name, value] of [['名称', '预设登录'], ['主机', 'example.invalid'], ['用户名', 'demo'], ['密码', 'test-only']]) {
+    const field = root.querySelector<HTMLInputElement>('.ssh-properties input[aria-label="' + name + '"]')!
+    field.value = value
+    field.dispatchEvent(new Event('input'))
+  }
+  await nextTick()
+}
+
+it('属性密码单独提交，冲突可重试，确定无需先登录', async () => {
+  await preparePassword()
+  clickText('.ssh-properties', '用户身份验证')
+  await nextTick()
+  expect(root.querySelector<HTMLInputElement>('.ssh-properties input[type=password]')?.value).toBe('test-only')
+  host.saveSessionPassword.mockRejectedValueOnce(new Error('版本冲突'))
+  clickText('.ssh-properties footer', '确定')
+  await settle()
+  expect(root.querySelector('.ssh-properties .warn')?.textContent).toContain('版本冲突')
+  expect(saved.profiles).toHaveLength(2)
+  clickText('.ssh-properties footer', '确定')
+  await settle()
+  expect(host.saveSessionPassword).toHaveBeenLastCalledWith(saved, 2, '', 'test-only')
+  expect(saved.profiles).toMatchObject([first, other, { name: '预设登录' }])
+  expect(JSON.stringify(saved)).not.toContain('test-only')
+  expect(host.ssh.ConnectSSH).not.toHaveBeenCalled()
+  expect(host.secrets.LoadSecret).not.toHaveBeenCalled()
+})
+
+it('预设密码保存并连接仍核验指纹，按会话传递 SSH 和 TCP 保活', async () => {
+  host.ssh.ConnectSSH.mockResolvedValueOnce({ fingerprint: 'check-host' }).mockResolvedValueOnce({ id: 'ssh-verified', fingerprint: '' })
+  await preparePassword()
+  clickText('.ssh-properties', '保持活动状态')
+  await nextTick()
+  const interval = root.querySelector<HTMLInputElement>('[aria-label="SSH 保活间隔"]')!
+  expect(interval.value).toBe('60')
+  interval.value = '15'
+  interval.dispatchEvent(new Event('input'))
+  button('[aria-label="启用 TCP 保活"]').click()
+  await nextTick()
+  clickText('.ssh-properties footer', '保存并连接')
+  await settle()
+  expect(host.saveSessionPassword).toHaveBeenCalledWith(saved, 2, '', 'test-only')
+  expect(host.secrets.LoadSecret).not.toHaveBeenCalled()
+  expect(root.querySelector('.ssh-login')?.textContent).toContain('check-host')
+  expect(root.querySelector('.ssh-login input[type=password]')).toBeNull()
+  clickText('.ssh-login footer', '信任并连接')
+  await settle()
+  expect(host.ssh.ConnectSSH).toHaveBeenLastCalledWith(expect.objectContaining({
+    trust: 'check-host', password: 'test-only', keyFile: '', keepAliveSeconds: 15, tcpKeepAlive: true,
+  }))
+  expect(useWorkspace().session('ssh-verified')?.connected).toBe(true)
+  expect(JSON.stringify(saved)).not.toContain('test-only')
+  expect(host.secrets.SaveSecret).not.toHaveBeenCalled()
+})
+
+it('临时密码连接不落盘，不影响保存的凭据', async () => {
+  host.ssh.ConnectSSH.mockResolvedValueOnce({ id: 'ssh-once', fingerprint: '' })
+  await preparePassword()
+  button('.session-auth input[type=checkbox]').click()
+  await nextTick()
+  clickText('.ssh-properties footer', '保存并连接')
+  await settle()
+  expect(host.ssh.ConnectSSH).toHaveBeenCalledWith(expect.objectContaining({ password: 'test-only', keepAliveSeconds: 60 }))
+  expect(host.saveSessionPassword).not.toHaveBeenCalled()
+  expect(host.secrets.SaveSecret).not.toHaveBeenCalled()
+  expect(JSON.stringify(saved)).not.toContain('test-only')
+})
+
+it('新建会话由密码切换到密钥后只使用选定密钥', async () => {
+  host.keys.ListKeys.mockResolvedValue([sampleKey])
+  host.ssh.ConnectSSH.mockResolvedValueOnce({ id: 'ssh-managed', fingerprint: '' })
+  await preparePassword()
+  await chooseKey('.ssh-properties')
+  expect(root.querySelector('.ssh-properties input[type=password]')).toBeNull()
+  clickText('.ssh-properties footer', '保存并连接')
+  await settle()
+  expect(host.saveSessionPassword).not.toHaveBeenCalled()
+  expect(host.ssh.ConnectSSH).toHaveBeenCalledWith(expect.objectContaining({ keyFile: 'managed:' + sampleKey.id, password: '' }))
+  expect(JSON.stringify(saved)).not.toContain('test-only')
+})
+
 it('单个会话可直接添加本地密钥并保存引用', async () => {
   host.keys.PickPrivateKey.mockResolvedValueOnce('C:\\example\\id_test')
   host.keys.ImportKey.mockResolvedValueOnce(sampleKey)
@@ -1112,7 +1263,7 @@ it('单个会话可直接添加本地密钥并保存引用', async () => {
     field.value = value
     field.dispatchEvent(new Event('input'))
   }
-  clickText('.ssh-properties', '添加…')
+  clickText('.ssh-properties', '导入…')
   await settle()
   document.querySelector<HTMLButtonElement>('.key-manager .primary')!.click()
   await settle()
@@ -1139,6 +1290,39 @@ it('工具菜单可创建密钥，界面只返回公钥', async () => {
   await settle()
   expect(host.keys.CreateKey).toHaveBeenCalledWith(sampleKey.name)
   expect(root.querySelector<HTMLTextAreaElement>('.key-manager textarea')?.value).toBe(sampleKey.public)
+})
+
+it('密钥管理导出要求口令一致，取消和完成后清空口令', async () => {
+  host.keys.ListKeys.mockResolvedValue([sampleKey])
+  host.keys.ExportKey.mockResolvedValueOnce('').mockResolvedValueOnce('D:\\backup.key')
+  button('[data-key=T]').click()
+  await nextTick()
+  clickText('.dropdown', '密钥管理…')
+  await settle()
+  clickText('.key-manager', '导出私钥…')
+  await nextTick()
+  const fields = [...root.querySelectorAll<HTMLInputElement>('.key-manager input[type=password]')]
+  expect(fields).toHaveLength(2)
+  expect(button('.key-manager .primary').disabled).toBe(true)
+  async function submit(confirm: string) {
+    fields[0].value = 'test-backup'
+    fields[1].value = confirm
+    for (const field of fields) field.dispatchEvent(new Event('input'))
+    await nextTick()
+    clickText('.key-manager', '另存为…')
+    await settle()
+  }
+  await submit('mismatch')
+  expect(host.keys.ExportKey).not.toHaveBeenCalled()
+  expect(root.querySelector('.key-manager [role=alert]')?.textContent).toContain('不一致')
+  await submit('test-backup')
+  expect(host.keys.ExportKey).toHaveBeenCalledWith(sampleKey.id, 'test-backup')
+  expect(fields.map(f => f.value)).toEqual(['', ''])
+  expect(root.querySelector('.key-manager [role=status]')).toBeNull()
+  await submit('test-backup')
+  expect(root.querySelector('.key-manager [role=status]')?.textContent).toContain('D:\\backup.key')
+  expect(root.querySelector('.key-manager input[type=password]')).toBeNull()
+  expect(JSON.stringify(saved)).not.toContain('test-backup')
 })
 
 it('数据目录只在设置确认后登记，下次启动位置不写入普通偏好', async () => {
@@ -1205,21 +1389,27 @@ it.each(['key', 'password'])('手动 %s 登录核对指纹后默认记住，下�
     button('.catalog-grid tbody tr:nth-child(2)').dispatchEvent(new MouseEvent('dblclick'))
     await settle()
   }
+  host.keys.ListKeys.mockResolvedValue([sampleKey])
   await open()
   if (method === 'key') {
     button('.ssh-login input[value="key"]').click()
-    await nextTick()
+    await settle()
+    await chooseKey('.ssh-login')
+  } else {
+    const field = root.querySelector<HTMLInputElement>('.ssh-login input[type=password]')!
+    field.value = 'example'
+    field.dispatchEvent(new Event('input'))
   }
-  const field = root.querySelector<HTMLInputElement>(method === 'key' ? '[aria-label="私钥文件"]' : '.ssh-login input[type=password]')!
-  field.value = method === 'key' ? 'C:\\example\\private' : 'example'
-  field.dispatchEvent(new Event('input'))
-  const expected = { method, password: method === 'key' ? '' : field.value, keyFile: method === 'key' ? field.value : '' }
+  const expected = { method, password: method === 'key' ? '' : 'example', keyFile: method === 'key' ? 'managed:' + sampleKey.id : '' }
   button('.ssh-login .primary').click()
   await settle()
   expect(savedSecrets.size).toBe(0)
   clickText('.ssh-login', '信任并连接')
   await settle()
-  expect(savedSecrets.get('/样例')).toEqual(expected)
+  if (method === 'key') {
+    expect(savedSecrets.size).toBe(0)
+    expect(saved.profiles).toMatchObject([{ keyId: sampleKey.id }, other])
+  } else expect(savedSecrets.get('/样例')).toEqual(expected)
   app.unmount()
   app = createApp(App).use(createPinia())
   app.mount(root)
@@ -1228,7 +1418,7 @@ it.each(['key', 'password'])('手动 %s 登录核对指纹后默认记住，下�
   expect(root.querySelector('.ssh-login')).toBeNull()
   expect(host.ssh.ConnectSSH).toHaveBeenCalledTimes(3)
   expect(host.ssh.ConnectSSH.mock.calls[2][0]).toMatchObject({ password: expected.password, keyFile: expected.keyFile, trust: '' })
-  expect(host.secrets.SaveSecret).toHaveBeenCalledTimes(1)
+  expect(host.secrets.SaveSecret).toHaveBeenCalledTimes(method === 'key' ? 0 : 1)
 })
 
 it('快捷键设置可以录制并保存标签动作', async () => {
@@ -1271,29 +1461,45 @@ it('新建会话直接保存并连接，认证失败不保存，切换到私钥�
   input.dispatchEvent(new Event('input'))
   button('.ssh-login input[value="key"]').click()
   await nextTick()
-  const path = root.querySelector<HTMLInputElement>('[aria-label="私钥文件"]')!
-  path.value = 'C:\\example\\key'
-  path.dispatchEvent(new Event('input'))
+  host.keys.PickPrivateKey.mockResolvedValueOnce('C:\\example\\key')
+  host.keys.ImportKey.mockResolvedValueOnce(sampleKey)
   button('.ssh-login .primary').click()
   await settle()
-  expect(host.ssh.ConnectSSH.mock.calls[1][0]).toMatchObject({ password: '', keyFile: path.value })
-  expect(host.secrets.SaveSecret).toHaveBeenCalledWith('/新连接', { method: 'key', password: '', keyFile: path.value })
+  expect(host.ssh.ConnectSSH).toHaveBeenCalledTimes(1)
+  clickText('.ssh-login', '导入…')
+  await settle()
+  clickText('.key-manager', '导入')
+  await settle()
+  expect(host.keys.ImportKey).toHaveBeenCalledWith('key', 'C:\\example\\key', '')
+  button('.ssh-login .primary').click()
+  await settle()
+  expect(host.ssh.ConnectSSH.mock.calls[1][0]).toMatchObject({ password: '', keyFile: 'managed:' + sampleKey.id })
+  expect(host.secrets.SaveSecret).not.toHaveBeenCalled()
+  expect(saved.profiles).toMatchObject([first, other, { keyId: sampleKey.id }])
   expect(JSON.stringify(saved)).not.toContain('discard')
   expect(JSON.stringify(saved)).not.toContain('example\\\\key')
 })
 
-it('取消记住只登录本次，既不写入也不删除凭据', async () => {
+it.each(['password', 'key'])('取消记住 %s 只登录本次，既不写入也不删除凭据', async method => {
+  host.keys.ListKeys.mockResolvedValue([sampleKey])
   host.ssh.ConnectSSH.mockReset().mockResolvedValueOnce({ id: 'ssh-once' })
   button('[aria-label="打开会话管理器"]').click()
   await settle()
   button('.catalog-grid tbody tr:nth-child(2)').dispatchEvent(new MouseEvent('dblclick'))
   await settle()
+  if (method === 'key') {
+    button('.ssh-login input[value="key"]').click()
+    await settle()
+    await chooseKey('.ssh-login')
+  }
   const remember = root.querySelector<HTMLInputElement>('.ssh-login input[type=checkbox]')!
   expect(remember.checked).toBe(true)
   remember.click()
   button('.ssh-login .primary').click()
   await settle()
   expect(useWorkspace().active).toBe('ssh-once')
+  expect(saved.profiles).toEqual([first, other])
+  expect(host.preferences.save).not.toHaveBeenCalled()
   expect(host.secrets.SaveSecret).not.toHaveBeenCalled()
   expect(host.secrets.DeleteSecret).not.toHaveBeenCalled()
 })

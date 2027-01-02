@@ -89,3 +89,46 @@ func TestDesktopBatchPreferences(t *testing.T) {
 		}
 	}
 }
+
+func TestDesktopProfilePassword(t *testing.T) {
+	dir := t.TempDir()
+	open := func() *Bridge {
+		b := &Bridge{prefs: prefs.NewDirectoryStore(filepath.Join(dir, "settings.json")), secrets: secrets.NewStore(filepath.Join(dir, "credentials.json"), protect.NewDPAPI("MITshell session test"))}
+		b.LoadPreferences()
+		return b
+	}
+	b := open()
+	const password = "temporary-only-value"
+	row := map[string]any{"name": "demo", "host": "demo.invalid", "user": "test", "group": "", "port": float64(22),
+		"keepAlive": map[string]any{"ssh": true, "interval": float64(60), "idle": false, "idleInterval": float64(60), "text": "", "tcp": false}}
+	global := map[string]any{"profiles": []any{row}}
+	if err := b.SaveSessionPassword(global, 0, "", password); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{"settings.json", "credentials.json", filepath.Join("Sessions", "demo.json")} {
+		raw, err := os.ReadFile(filepath.Join(dir, file))
+		if err != nil || bytes.Contains(raw, []byte(password)) {
+			t.Fatal("配置缺失或含明文密码")
+		}
+	}
+	reopened := open()
+	saved, err := reopened.LoadSecret("/demo")
+	if err != nil || !saved.Found || saved.Value.Password != password {
+		t.Fatal("无法读取加密凭据")
+	}
+	loaded := reopened.LoadPreferences().Global
+	data := loaded["profiles"].([]any)[0].(map[string]any)
+	if data["keepAlive"].(map[string]any)["interval"] != float64(60) {
+		t.Fatal("保活未保存")
+	}
+	if err := reopened.SaveSessionPassword(loaded, 0, "/demo", "replacement"); err != nil {
+		t.Fatal(err)
+	}
+	if b.SaveSessionPassword(global, 0, "/demo", "conflict") == nil {
+		t.Fatal("未拦截过期窗口")
+	}
+	saved, err = reopened.LoadSecret("/demo")
+	if err != nil || saved.Value.Password != "replacement" {
+		t.Fatal("冲突后未恢复最近一次保存")
+	}
+}

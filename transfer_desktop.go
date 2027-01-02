@@ -177,6 +177,11 @@ func (b *Bridge) TransferFile(id, remote string, upload bool) (string, error) {
 	return filepath.Base(local), nil
 }
 
+// ListLocalPlaces 独立枚举本机位置，不改变当前浏览令牌。
+func (b *Bridge) ListLocalPlaces() ([]transfer.LocalPlace, error) {
+	return transfer.LocalPlaces()
+}
+
 // ListLocal 接受用户输入的磁盘绝对路径、选定目录和已浏览目录的导航操作。
 func (b *Bridge) ListLocal(id, token, action, name string) (transfer.LocalList, error) {
 	ctx, release, err := b.beginFiles(id)

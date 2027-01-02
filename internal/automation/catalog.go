@@ -146,6 +146,7 @@ func (c *catalog) describe(p map[string]any) result {
 	public := maps.Clone(p)
 	delete(public, "keyId")
 	delete(public, "logging")
+	delete(public, "keepAlive")
 	info := result{"profileId": id, "profile": public, "authorized": ok}
 	if ok {
 		info["authMode"] = rule.AuthMode
@@ -193,6 +194,9 @@ func validHeight(p map[string]any) bool {
 func validProfile(p map[string]any) bool {
 	fields := maps.Clone(p)
 	// 本地目录及自动记录选择不通过 MCP 暴露或修改。
+	if _, ok := fields["keepAlive"].(map[string]any); ok {
+		delete(fields, "keepAlive")
+	}
 	if _, ok := fields["logging"].(map[string]any); ok {
 		delete(fields, "logging")
 	}

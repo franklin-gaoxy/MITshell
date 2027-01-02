@@ -19,7 +19,7 @@ import (
 )
 
 // Loopback fixture accepts a PTY and echoes bytes. It never starts a process.
-func serve(conn net.Conn, cfg *ssh.ServerConfig, sizes chan [2]uint32) {
+func serve(conn net.Conn, cfg *ssh.ServerConfig, sizes chan [2]uint32, keepAlive chan<- bool) {
 	defer conn.Close()
 	conn.SetDeadline(time.Now().Add(8 * time.Second))
 	server, chans, requests, err := ssh.NewServerConn(conn, cfg)
@@ -27,7 +27,17 @@ func serve(conn net.Conn, cfg *ssh.ServerConfig, sizes chan [2]uint32) {
 		return
 	}
 	defer server.Close()
-	go ssh.DiscardRequests(requests)
+	go func() {
+		for req := range requests {
+			if keepAlive != nil && req.Type == "keepalive@openssh.com" {
+				select {
+				case keepAlive <- !req.WantReply:
+				default:
+				}
+			}
+			req.Reply(false, nil)
+		}
+	}()
 	for incoming := range chans {
 		channel, reqs, err := incoming.Accept()
 		if err != nil {
@@ -91,6 +101,7 @@ func TestInteractiveSSH(t *testing.T) {
 	}
 	var config atomic.Pointer[ssh.ServerConfig]
 	config.Store(makeServer())
+	keepAlive := make(chan bool, 1)
 	sizes := make(chan [2]uint32, 16)
 	go func() {
 		for {
@@ -98,7 +109,7 @@ func TestInteractiveSSH(t *testing.T) {
 			if err != nil {
 				return
 			}
-			go serve(c, config.Load(), sizes)
+			go serve(c, config.Load(), sizes, keepAlive)
 		}
 	}()
 	m := NewManager(filepath.Join(t.TempDir(), "hostkeys"))
@@ -140,7 +151,19 @@ func TestInteractiveSSH(t *testing.T) {
 		checkSize(90, 27)
 		return res.ID
 	}
+	req.KeepAliveSeconds = 1
+	req.TCPKeepAlive = true
 	a := open()
+	select {
+	case ok := <-keepAlive:
+		if !ok {
+			t.Fatal("保活请求不应等待响应")
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("未收到 SSH 保活请求")
+	}
+	req.KeepAliveSeconds = 0
+	req.TCPKeepAlive = false
 	req.Encoding = "GBK"
 	b := open()
 	if a == b {
@@ -303,7 +326,7 @@ func TestPublicKeySSH(t *testing.T) {
 			if err != nil {
 				return
 			}
-			go serve(c, cfg, sizes)
+			go serve(c, cfg, sizes, nil)
 		}
 	}()
 

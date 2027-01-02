@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
-import KeySelect from './KeySelect.vue'
+import SessionAuthFields from './SessionAuthFields.vue'
+import KeepAliveFields from './KeepAliveFields.vue'
 import SessionLogFields from './SessionLogFields.vue'
 import type { LogPort } from '../../core/logging'
 import type { DirectoryPort, KeyPort } from '../../adapters/host'
@@ -13,14 +14,18 @@ import DisplayPreview from '../terminal/DisplayPreview.vue'
 import DisplayFields from '../terminal/DisplayFields.vue'
 import logo from '../../../../logo.svg'
 
-const props = defineProps<{ logs: LogPort; directory: DirectoryPort; keys: KeyPort; initial: Profile; mode?: 'current' | 'default' | 'saved'; editing: boolean; groups: string[]; busy: boolean; error: string }>()
-const emit = defineEmits<{ cancel: []; browse: [display: NonNullable<Profile['display']>]; save: [profile: Profile]; login: [profile: Profile]; saveConnect: [profile: Profile] }>()
+const props = defineProps<{
+  submitProfile: (profile: Profile, save: boolean, connect: boolean, password: string, remember: boolean) => Promise<boolean>
+  logs: LogPort; directory: DirectoryPort; keys: KeyPort; initial: Profile; mode?: 'current' | 'default' | 'saved'; editing: boolean; groups: string[]; busy: boolean; error: string }>()
+const emit = defineEmits<{ cancel: []; browse: [display: NonNullable<Profile['display']>] }>()
 const prefs = usePreferences()
+const password = ref('')
+const remember = ref(!prefs.readOnly)
 const draft = ref({ ...props.initial, encoding: props.initial.encoding ?? 'UTF-8', display: { ...props.initial.display } })
 // 新建和切换托管密钥时明确告知保存行为，普通临时连接保持原有语义。
-const saveOnConnect = computed(() => !prefs.readOnly && (!props.editing || draft.value.keyId !== props.initial.keyId))
+const saveOnConnect = computed(() => !prefs.readOnly && (!props.editing || draft.value.keyId !== props.initial.keyId || (!!password.value && remember.value)))
 const categories = [
-  { name: '连接', children: ['用户身份验证', 'SSH'] },
+  { name: '连接', children: ['用户身份验证', 'SSH', '保持活动状态'] },
   { name: '终端', children: ['字符编码'] },
   { name: '外观', children: ['突出'] },
   { name: '高级', children: ['日志记录'] },
@@ -46,16 +51,17 @@ async function submit(save: boolean) {
   const p = { ...draft.value, display: { ...draft.value.display } }
   issue.value = defaults ? defaultsError(sessionDefaults(p)) : profileError(p)
   if (!issue.value && p.group && !props.groups.includes(p.group) && !validFolder(p.group)) issue.value = '文件夹路径无效'
+  if (!issue.value && new TextEncoder().encode(password.value).length > 4096) issue.value = '密码不能超过 4096 字节'
   if (issue.value) {
-    select(issue.value.includes('日志') ? '日志记录' : /字号|字体|行间距|配色|外观|光标/.test(issue.value) ? '外观' : /高亮|突出/.test(issue.value) ? '突出' : '连接')
+    select(issue.value.includes('保持活动状态') ? '保持活动状态' : issue.value.includes('密码') ? '用户身份验证'
+      : issue.value.includes('日志') ? '日志记录' : /字号|字体|行间距|配色|外观|光标/.test(issue.value) ? '外观' : /高亮|突出/.test(issue.value) ? '突出' : '连接')
     await nextTick()
     const label = defaults ? (issue.value.includes('端口') ? '端口号' : '用户名') : !p.name ? '名称' : !p.host ? '主机' : !p.user ? '用户名' : ''
     body.value?.querySelector<HTMLInputElement>(label ? '[aria-label="' + label + '"]' : 'input:invalid')?.focus()
     return
   }
-  if (save) emit('save', p)
-  else if (saveOnConnect.value) emit('saveConnect', p)
-  else emit('login', p)
+  if (await props.submitProfile(p, save || saveOnConnect.value, !save, p.keyId || defaults ? '' : password.value, remember.value))
+    password.value = ''
 }
 </script>
 
@@ -80,7 +86,7 @@ async function submit(save: boolean) {
         </nav>
       </aside>
       <section ref="body" class="property-page">
-        <h2>{{ page === '日志记录' || page === '高级' ? '高级 > 日志记录' : page === '突出' ? '外观 > 突出' : page }}</h2>
+        <h2>{{ page === '用户身份验证' || page === '保持活动状态' ? '连接 > ' + page : page === '日志记录' || page === '高级' ? '高级 > 日志记录' : page === '突出' ? '外观 > 突出' : page }}</h2>
         <template v-if="page === '连接'">
           <fieldset>
             <legend>常规</legend>
@@ -91,7 +97,8 @@ async function submit(save: boolean) {
             <label>用户名(U):<input v-model.trim="draft.user" aria-keyshortcuts="Alt+U" aria-label="用户名" autocomplete="off"></label>
             <label v-if="!defaults">文件夹(G):<input v-model.trim="draft.group" aria-keyshortcuts="Alt+G" aria-label="分组" list="ssh-groups" maxlength="253" placeholder="所有会话，例：机房\生产"></label>
             <datalist id="ssh-groups"><option v-for="group in groups" :key="group" :value="group" /></datalist>
-            <KeySelect v-if="!defaults" v-model="draft.keyId" :port="keys" />
+            <SessionAuthFields v-if="!defaults" v-model:key-id="draft.keyId" v-model:password="password" v-model:remember="remember"
+            :keys="keys" :editing="editing" :readonly="prefs.readOnly" />
             <div class="profile-symbol"><span>图标:</span><img :src="logo" alt="">MITshell</div>
             <label v-if="!defaults" class="profile-notes">说明(D):
               <textarea v-model="draft.description" aria-keyshortcuts="Alt+D" aria-label="说明" maxlength="512" placeholder="可选，请勿填写密码或密钥"></textarea>
@@ -102,7 +109,8 @@ async function submit(save: boolean) {
             <label>字符编码:<select v-model="draft.encoding" aria-label="字符编码">
               <option v-for="name in encodings" :key="name">{{ name }}</option>
             </select></label>
-            <p v-if="defaults">仅预填新建会话的端口、用户名、字符编码、外观和日志设置。用户名可留空。</p>
+            <p v-if="defaults">仅预填新建会话的端口、用户名、字符编码、保活、外观和日志设置。用户名可留空。</p>
+            <p v-else-if="password">{{ remember ? '确定或保存并连接时，使用当前 Windows 账户加密保存密码。' : '密码仅供本次连接使用。确定只保存会话属性，不修改原有凭据。' }}</p>
             <p v-else-if="mode === 'current'">“确定”{{ editing ? '更新已保存的会话' : '另存为新会话' }}并应用外观。连接参数下次从管理器打开时生效。</p>
             <p v-else-if="saveOnConnect">“保存并连接”先保存会话，再登录。登录成功后默认记住所用凭据。</p>
             <p v-else>“确定”保存会话属性。“连接”仅用于本次登录。</p>
@@ -111,9 +119,13 @@ async function submit(save: boolean) {
         <fieldset v-else-if="page === '用户身份验证'">
           <legend>登录</legend>
           <label>用户名(U):<input v-model.trim="draft.user" aria-keyshortcuts="Alt+U" aria-label="用户名" autocomplete="off"></label>
-          <KeySelect v-if="!defaults" v-model="draft.keyId" :port="keys" />
-          <p>登录成功后默认记住密码或私钥路径，下次直接连接。选择托管密钥时优先使用该密钥。服务器允许无认证登录时可留空。</p>
+          <SessionAuthFields v-if="!defaults" v-model:key-id="draft.keyId" v-model:password="password" v-model:remember="remember"
+            :keys="keys" :editing="editing" :readonly="prefs.readOnly" />
+          <p><template v-if="defaults">默认属性只预填用户名，密码和密钥请在单个会话中设置。</template>
+            <template v-else-if="draft.keyId">使用选定的用户密钥（Public Key）登录。会话中仅保存密钥引用。</template>
+            <template v-else>勾选「保存密码」后，点确定即可加密保存新密码，无需连接。留空保留原凭据。取消勾选仅用于本次连接。也可从用户密钥列表选取或导入私钥。</template></p>
         </fieldset>
+        <KeepAliveFields v-else-if="page === '保持活动状态'" v-model="draft.keepAlive" />
         <fieldset v-else-if="page === 'SSH'">
           <legend>SSH 服务器</legend>
           <label v-if="!defaults">主机(H):<input v-model.trim="draft.host" aria-keyshortcuts="Alt+H" aria-label="主机"></label>

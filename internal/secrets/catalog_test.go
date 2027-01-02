@@ -36,3 +36,37 @@ func TestUpdateCatalog(t *testing.T) {
 		}
 	}
 }
+
+func TestProfilePasswordSaveAndRollback(t *testing.T) {
+	s := open(t)
+	save := func() error { return nil }
+	conflict := errors.New("配置版本冲突")
+	failed := func() error { return conflict }
+	if err := s.SaveProfilePassword("", "/first", "test-only", save); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveProfilePassword("", "/first", "unexpected", save); err == nil {
+		t.Fatal("新会话覆盖同名凭据")
+	}
+	if err := s.SaveProfilePassword("/first", "/next", "new", failed); err != conflict {
+		t.Fatal(err)
+	}
+	if old, err := s.Load("/first"); err != nil || old.Value.Password != "test-only" {
+		t.Fatal("回滚未恢复原密码")
+	}
+	if next, err := s.Load("/next"); err != nil || next.Found {
+		t.Fatal("回滚残留凭据")
+	}
+	if err := s.SaveProfilePassword("/first", "/next", "new", save); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveProfilePassword("/next", "/next", "updated", save); err != nil {
+		t.Fatal(err)
+	}
+	if next, err := s.Load("/next"); err != nil || next.Value.Password != "updated" {
+		t.Fatal("改名后修改密码失败")
+	}
+	if old, err := s.Load("/first"); err != nil || old.Found {
+		t.Fatal("旧凭据未移除")
+	}
+}

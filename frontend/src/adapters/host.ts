@@ -14,6 +14,7 @@ export interface KeyPort {
   ListKeys(): Promise<KeyInfo[]>
   CreateKey(name: string): Promise<KeyInfo>
   ImportKey(name: string, path: string, passphrase: string): Promise<KeyInfo>
+  ExportKey(id: string, passphrase: string): Promise<string>
   PickPrivateKey(): Promise<string>
 }
 export interface DirectoryPort {
@@ -37,6 +38,7 @@ export type Bridge = FilePort & KeyPort & DirectoryPort & SSHPort & LogPort & Se
   LoadPreferences(): Promise<{ global: Record<string, unknown> | null; notice: string; readOnly: boolean }>
   SavePreferences(global: Record<string, unknown>): Promise<void>
   SaveCatalogPreferences(global: Record<string, unknown>, changes: KeyChange[]): Promise<void>
+  SaveSessionPassword(global: Record<string, unknown>, index: number, previous: string, password: string): Promise<void>
   SaveBatchPreferences(global: Record<string, unknown>, count: number, password: string): Promise<void>
 }
 export function desktopBridge() {
@@ -92,8 +94,6 @@ export function createHost() {
     },
     keys: bridge as KeyPort,
     directory: bridge as DirectoryPort,
-    // 本地私钥选择使用 Wails 的 Go 对话框。
-    pickKeyFile: () => bridge.PickPrivateKey(),
     ssh: bridge as SSHPort,
     secrets: bridge as SecretPort,
     transport,
@@ -101,6 +101,8 @@ export function createHost() {
     // 批量创建时密码仅作为独立宿主参数，不合并进 global。
     saveCatalog: (global: Record<string, unknown>, changes: KeyChange[]) =>
       bridge.SaveCatalogPreferences(global, changes),
+    saveSessionPassword: (global: Record<string, unknown>, index: number, previous: string, password: string) =>
+      bridge.SaveSessionPassword(global, index, previous, password),
     saveBatch: (global: Record<string, unknown>, count: number, password: string) =>
       bridge.SaveBatchPreferences(global, count, password),
     fullscreen: (enabled: boolean) => bridge.Fullscreen(enabled),

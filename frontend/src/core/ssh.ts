@@ -1,7 +1,9 @@
 import { displayError, encodings, type Charset, type Display } from './display'
+import { keepAliveError, type KeepAlive } from './keepAlive'
 import { sessionLogError, type SessionLogging } from './logging'
 
 export interface Profile {
+  keepAlive?: KeepAlive
   logging?: SessionLogging
   keyId?: string
   description?: string
@@ -16,13 +18,14 @@ export interface Profile {
 }
 
 export function blank(): Profile {
-  return { logging: undefined, keyId: undefined, description: '', modifiedAt: undefined, encoding: 'UTF-8', display: {}, name: '', group: '', host: '', port: 22, user: '' }
+  return { keepAlive: undefined, logging: undefined, keyId: undefined, description: '', modifiedAt: undefined, encoding: 'UTF-8', display: {}, name: '', group: '', host: '', port: 22, user: '' }
 }
 
 // 默认属性只预填新建表单，不包含主机、会话标识或登录凭据。
-export type SessionDefaults = Pick<Profile, 'port' | 'user' | 'encoding' | 'display' | 'logging'>
+export type SessionDefaults = Pick<Profile, 'port' | 'user' | 'encoding' | 'display' | 'logging' | 'keepAlive'>
 export function sessionDefaults(p: Profile): SessionDefaults {
-  return { port: p.port, user: p.user, encoding: p.encoding, display: { ...p.display }, logging: p.logging && { ...p.logging } }
+  return { port: p.port, user: p.user, encoding: p.encoding, display: { ...p.display }, logging: p.logging && { ...p.logging },
+    keepAlive: p.keepAlive && { ...p.keepAlive } }
 }
 
 // 复用会话字段校验。模板允许留空用户名，正式登录仍须填写。
@@ -39,7 +42,8 @@ export function newProfile(value: unknown, inheritGlobal = false): Profile {
   // 未指定模板时以 XTerm 起步。已显式选过全局配色时继续继承用户选择。
   if (defaultsError(value)) return inheritGlobal ? blank() : { ...blank(), display: { theme: 'xterm' } }
   const p = value as SessionDefaults
-  return { ...blank(), ...p, display: { ...p.display }, logging: p.logging && { ...p.logging } }
+  return { ...blank(), ...p, display: { ...p.display }, logging: p.logging && { ...p.logging },
+    keepAlive: p.keepAlive && { ...p.keepAlive } }
 }
 
 export function profileError(value: unknown): string {
@@ -52,6 +56,10 @@ export function profileError(value: unknown): string {
   if (p.modifiedAt !== undefined && (!Number.isSafeInteger(p.modifiedAt) || p.modifiedAt < 0 || p.modifiedAt > 8640000000000000))
     return '修改时间无效'
   if (p.encoding !== undefined && !encodings.includes(p.encoding)) return '会话编码无效'
+  if (p.keepAlive !== undefined) {
+    const error = keepAliveError(p.keepAlive)
+    if (error) return error
+  }
   if (p.logging !== undefined) {
     const error = sessionLogError(p.logging)
     if (error) return error
@@ -90,6 +98,7 @@ export function endpoint(p: Profile) {
 
 export interface SSHPort {
   ConnectSSH(request: Pick<Profile, 'name' | 'group' | 'host' | 'port' | 'user' | 'encoding'> & {
+    keepAliveSeconds: number; tcpKeepAlive: boolean
     password: string; keyFile: string; trust: string; cols: number; rows: number
   }): Promise<{ id: string; fingerprint: string }>
   ReadSSH(id: string): Promise<string>
