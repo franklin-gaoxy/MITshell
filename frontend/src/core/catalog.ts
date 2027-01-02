@@ -8,6 +8,7 @@ export type Row = { key: string; name: string; index: number; path?: string; pro
 export function snapshotProfile(p: Profile): Profile {
   return {
     name: p.name, group: p.group, host: p.host, port: p.port, user: p.user,
+    logging: p.logging && { ...p.logging },
     description: p.description, encoding: p.encoding, display: p.display && { ...p.display },
   }
 }
@@ -64,6 +65,59 @@ export function folderPaths(profiles: Profile[], explicit: string[] = []): strin
   return [...paths].sort()
 }
 
+// 列表和侧边栏的搜索使用相同字段。
+function matches(p: Profile, query: string) {
+  return [p.name, p.host, p.user, p.group, p.description, p.port, 'SSH'].some(
+    value => String(value ?? '').toLowerCase().includes(query))
+}
+
+export type SessionNode = {
+  key: string; name: string; path: string; profile?: Profile; children: SessionNode[]
+}
+
+// 先建立完整目录索引，避免每展开一个文件夹都重新扫描全部会话。
+export function sessionTree(profiles: Profile[], explicit: string[]): SessionNode {
+  const root: SessionNode = { key: 'g', name: '所有会话', path: '', children: [] }
+  const folders = new Map([['', root]])
+  // folderPaths 按完整路径排序，相同前缀的父目录排在子目录之前。
+  for (const path of folderPaths(profiles, explicit)) {
+    const parent = folders.get(parentFolder(path))!
+    const name = parent.path ? path.slice(parent.path.length + 1) : path
+    const node: SessionNode = { key: 'g' + path, name, path, children: [] }
+    folders.set(path, node)
+    parent.children.push(node)
+  }
+  for (const profile of profiles) {
+    const { group, name } = profile
+    folders.get(group)!.children.push({
+      key: 'p' + JSON.stringify([group, name]), name, path: group, profile, children: [],
+    })
+  }
+  const collator = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' })
+  for (const folder of folders.values()) {
+    folder.children.sort((a, b) => Number(!!a.profile) - Number(!!b.profile) || collator.compare(a.name, b.name))
+  }
+  return root
+}
+
+export function treeRows(root: SessionNode, filter: string, collapsed: Set<string>) {
+  const query = filter.trim().toLowerCase()
+  const rows: { node: SessionNode; depth: number; expanded?: boolean }[] = []
+  // 保留匹配项的祖先节点。折叠时仍用原目录统计直接子项。
+  function visit(node: SessionNode, depth: number) {
+    if (node.profile && query && !matches(node.profile, query)) return
+    const index = rows.length
+    const expanded = node.children.length ? !collapsed.has(node.key) : undefined
+    rows.push({ node, depth, expanded })
+    if (expanded || query) for (const child of node.children) visit(child, depth + 1)
+    if (!query || node.profile) return
+    if (depth && rows.length === index + 1 && !node.path.toLowerCase().includes(query)) rows.pop()
+    else if (expanded === false) rows.length = index + 1
+  }
+  visit(root, 0)
+  return rows
+}
+
 // 正常视图只展示直接子项，搜索覆盖当前目录的整棵子树。
 export function listRows(profiles: Profile[], folder: string, filter: string, sort: number, reverse: boolean, explicit: string[] = []): Row[] {
   const query = filter.trim().toLowerCase()
@@ -71,8 +125,7 @@ export function listRows(profiles: Profile[], folder: string, filter: string, so
   const rows: Row[] = []
   profiles.forEach((p, index) => {
     if (folder !== p.group && (!query || (folder && !p.group.startsWith(folder + '\\')))) return
-    if (query && ![p.name, p.host, p.user, p.group, p.description, p.port, 'SSH'].some(
-      value => String(value ?? '').toLowerCase().includes(query))) return
+    if (query && !matches(p, query)) return
     rows.push({ key: 'p' + index, name: p.name, index, profile: p })
   })
   const collator = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' })

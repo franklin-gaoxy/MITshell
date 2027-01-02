@@ -14,7 +14,7 @@ export function useLogs(host: ReturnType<typeof createHost>, notice: (error: Err
   const release = host.onLogFailure(id => {
     const s = ws.session(id)
     if (s) s.log = undefined
-    const text = (s?.name || '已关闭会话') + ' 日志写入失败，记录已停止。请检查磁盘空间及 .partial 文件。'
+    const text = (s?.name || '已关闭会话') + ' 日志写入失败，记录已停止。请检查磁盘空间和日志文件。'
     if (target.value === id) error.value = text
     notice(new Error(text))
   })
@@ -22,7 +22,8 @@ export function useLogs(host: ReturnType<typeof createHost>, notice: (error: Err
   function open(id: string) {
     target.value = id
     error.value = ''
-    options.value = ws.session(id)?.log?.options ?? (logError(prefs.saved.logging)
+    const current = ws.session(id)?.log?.options
+    options.value = current && 'folder' in current ? current : (logError(prefs.saved.logging)
       ? logDefaults() : { ...prefs.saved.logging as LogOptions })
   }
   async function run(action: 'start' | 'stop' | 'folder' | 'save') {
@@ -33,7 +34,7 @@ export function useLogs(host: ReturnType<typeof createHost>, notice: (error: Err
     error.value = ''
     busy.value = true
     try {
-      if (action === 'folder') return await port.OpenLogs()
+      if (action === 'folder') return await port.OpenLogs(id, s.profile.logging?.directory ?? '')
       if (action === 'stop') {
         try { await port.StopLog(id) }
         finally { s.log = undefined }
@@ -44,9 +45,10 @@ export function useLogs(host: ReturnType<typeof createHost>, notice: (error: Err
           await prefs.update(host.preferences, { logging: opts })
         } else {
           if (!s.connected) throw new Error('请选择已连接的 SSH 标签')
-          const path = await port.StartLog(id, opts)
+          const recording = { ...(s.profile.logging ?? opts) }
+          const path = await port.StartLog(id, recording)
           if (!s.connected || error.value) return
-          s.log = { path, options: opts }
+          s.log = { path, options: recording }
           s.hasLog = true
         }
       }
@@ -65,7 +67,7 @@ export function useLogs(host: ReturnType<typeof createHost>, notice: (error: Err
     }
     busy.value = true
     try {
-      if (action === 'log-dir') return await port.OpenLogs()
+      if (action === 'log-dir') return await port.OpenLogs(id, s.profile.logging?.directory ?? '')
       if (action === 'log-file') return await port.OpenLog(id)
       const log = s.log
       if (!log) return

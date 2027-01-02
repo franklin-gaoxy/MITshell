@@ -9,11 +9,35 @@ dialog {
   background: var(--face);
   color: var(--text);
 }
+/* DialogFrame 通过 Teleport 挂载。外框没有调用方的 scoped 属性，
+   在公共样式中指定初始尺寸，确保异步加载内容之前就能测量。 */
+dialog.files { width: 96vw; height: 94dvh; overflow: hidden }
+dialog.remote-editor { width: min(540px, 95vw) }
+dialog.ssh-batch { --key-label: 80px; width: min(556px, 96vw); overflow: hidden }
+dialog.batch-edit { width: min(510px, 95vw) }
+dialog.key-manager { width: min(650px, 95vw) }
+dialog.logging { width: min(560px, 96vw) }
+dialog.highlight-manager { width: min(616px, 96vw) }
+dialog.rule-editor { width: min(390px, 96vw) }
+dialog.style-dialog { width: min(548px, 96vw) }
+dialog.about-dialog { width: min(492px, 96vw) }
+
 dialog[open] { display: flex; flex-direction: column }
+dialog.moved { position: fixed; margin: 0; right: auto; bottom: auto }
+dialog.preparing { opacity: 0; pointer-events: none }
+/* 独立窗口由 Windows 提供标题栏、边框和缩放，内容始终填满客户区。 */
+main > dialog.detached[open] {
+  margin: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none;
+  border: 0; border-radius: 0; box-shadow: none; overflow: auto;
+}
+dialog.detached > .caption { display: none }
 dialog::backdrop { background: transparent }
 .caption, dialog footer, .settings .row { display: flex; align-items: center; gap: var(--inset) }
-.caption { flex: none; height: 31px; padding-left: var(--inset); background: var(--paper) }
-.caption button { width: 46px; height: 100% }
+.caption {
+  flex: none; height: 31px; padding-left: var(--inset); background: var(--paper);
+  cursor: move; user-select: none; touch-action: none;
+}
+.caption button { width: 46px; height: 100%; cursor: default }
 dialog footer { padding: 10px 12px; justify-content: flex-end; border-top: 1px solid var(--line) }
 dialog footer button, .row button {
   min-width: 74px;

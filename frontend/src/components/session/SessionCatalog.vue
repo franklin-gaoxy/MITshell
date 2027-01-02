@@ -166,7 +166,7 @@ function step(e: KeyboardEvent) {
       </div>
       <div ref="list" class="catalog-grid" tabindex="0" autofocus aria-label="会话列表" @keydown="step" @contextmenu.prevent="context($event)">
         <table role="grid" aria-multiselectable="true">
-          <colgroup><col v-for="(w, col) in [22, 15, 11, 7, 7, 16, 22]" :key="col" :style="{ width: w + '%' }"></colgroup>
+          <colgroup><col v-for="(w, col) in [23, 15, 11.25, 7.5, 7.5, 15, 20.75]" :key="col" :style="{ width: w + '%' }"></colgroup>
           <thead><tr><th v-for="(name,i) in columns" :key="name" :aria-sort="sort === i ? reverse ? 'descending' : 'ascending' : 'none'">
             <button @keydown.stop @click="order(i)">{{ name }}<i v-if="sort === i" :class="{ reverse }" /></button>
           </th></tr></thead>

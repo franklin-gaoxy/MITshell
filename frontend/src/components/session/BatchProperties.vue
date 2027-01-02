@@ -85,7 +85,6 @@ function save() {
 </template>
 
 <style scoped>
-.batch-edit { width: min(510px, 95vw) }
 .batch-edit section { padding: 4px 14px 0; overflow: auto }
 .batch-edit fieldset { margin-top: 10px }
 .edit-row { display: grid; grid-template-columns: 110px minmax(0,1fr); margin-block: 5px; align-items: center }

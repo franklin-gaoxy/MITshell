@@ -88,7 +88,6 @@ function cancel() {
 </template>
 
 <style scoped>
-.ssh-batch { --key-label: 80px; width: min(556px, 96vw); overflow: hidden }
 .batch-body { padding: 10px 12px 0; overflow: auto }
 fieldset { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 7px 14px; margin: 0; min-width: 0; padding: 10px; border: 1px solid var(--line) }
 label { display: grid; grid-template-columns: 80px minmax(0, 1fr); align-items: center }

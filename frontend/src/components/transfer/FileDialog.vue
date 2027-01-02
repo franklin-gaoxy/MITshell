@@ -116,6 +116,11 @@ async function browse(path: string, result = '') {
   }
 }
 
+// 路径栏和列表首行都以当前已加载的远程目录为准。
+function up() {
+  if (ready.value && dir.value !== '/') void browse(childPath(dir.value, '..'))
+}
+
 // 以已加载的路径和选中行生成远端地址。本地选择器取消时不报告成功。
 async function transfer(upload: boolean, folder = false) {
   menu.value = undefined
@@ -298,11 +303,12 @@ onMounted(initialize)
         </div>
         <form class="file-path" @submit.prevent="browse(input)">
           <button type="button" :disabled="!!busy" @click="browse('')">主目录</button>
-          <button type="button" title="上一级目录" aria-label="上一级目录" :disabled="!ready || dir === '/'" @click="browse(childPath(dir, '..'))"><Icon name="up" /></button>
+          <button type="button" title="上一级目录" aria-label="上一级目录" :disabled="!ready || dir === '/'" @click="up"><Icon name="up" /></button>
           <input v-model="input" aria-label="远端目录" autocomplete="off" :disabled="!!busy" placeholder="输入远端目录后按 Enter">
           <button :disabled="!!busy" type="submit">{{ dir && input === dir ? '刷新' : '转到' }}</button>
         </form>
-        <FileList :entries="entries" :marked="marked" :ready="ready" @choose="select" @open="open"
+        <FileList :key="dir" :show-parent="!!dir && dir !== '/'" @up="up"
+          :entries="entries" :marked="marked" :ready="ready" @choose="select" @open="open"
           @context="context" @rename="startEdit('rename', $event)" @clear="reset()" @scroll="menu = undefined"/>
       </section>
     </div>
@@ -363,7 +369,6 @@ onMounted(initialize)
 .delete-files li { unicode-bidi: isolate; white-space: break-spaces }
 .delete-files ul { margin: 0; padding: var(--gap) var(--inset); list-style: none; max-height: 32vh; overflow: auto; background: var(--paper); border: 1px solid var(--line) }
 .delete-files .remove { color: var(--danger) }
-dialog.files { width: 96vw; height: 94dvh; overflow: hidden }
 .file-tools, .local-path, .file-path, .pane-name { flex: none; display: flex; align-items: center; gap: 2px; padding: 3px var(--gap) }
 .file-tools { border-top: 1px solid var(--line); overflow-x: auto }
 .file-tools button, .local-path button, .file-path button, .pane-name button { padding: 0 6px; height: var(--button); flex: none }

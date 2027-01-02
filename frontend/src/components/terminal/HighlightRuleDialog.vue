@@ -53,7 +53,6 @@ const error = computed(/* 错误规则不能写入集合 */ () => ruleError(draf
 </template>
 
 <style scoped>
-.rule-editor { width: min(390px, 96vw) }
 .rule-body { overflow: auto; padding: 10px 13px 0 }
 fieldset { min-width: 0; margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--line) }
 textarea, input:not([type]) { width: 100%; display: block; margin-top: 5px; resize: vertical; font: inherit; border: 1px solid var(--edge); background: var(--paper); color: inherit; box-sizing: border-box }

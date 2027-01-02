@@ -23,7 +23,7 @@ const more: Partial<Record<Action, { title: string; items: (Action | null)[] }>>
   ssh: { title: '会话操作', items: ['new-tab', 'ssh', null, 'dup-tab', 'close-tab'] },
   'session-properties': { title: '选择会话属性', items: ['session-properties', 'default-properties'] },
   settings: { title: '设置类别', items: ['settings', 'mouse', 'keys'] },
-  'quick-bar': { title: '显示与隐藏', items: ['address', 'status', null, 'compose-pane', 'quick-bar'] },
+  'quick-bar': { title: '显示与隐藏', items: ['address', 'status', null, 'session-sidebar', 'compose-pane', 'quick-bar'] },
   merge: { title: '窗格布局', items: ['split', null, 'split-right', 'split-down', 'merge'] },
 }
 // 工具提示使用短名称，菜单保留完整动作名称。

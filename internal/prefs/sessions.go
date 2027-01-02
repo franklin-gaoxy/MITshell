@@ -195,7 +195,7 @@ func planTree(global map[string]any) (tree, error) {
 		}
 		for key := range p {
 			switch key {
-			case "name", "host", "port", "user", "group", "encoding", "display", "modifiedAt", "description", "keyId":
+			case "name", "host", "port", "user", "group", "encoding", "display", "modifiedAt", "description", "keyId", "logging":
 			default:
 				return nil, errors.New("会话文件含未知字段")
 			}

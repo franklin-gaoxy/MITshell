@@ -2,12 +2,13 @@
 import { fileSize, type RemoteEntry } from './files'
 import Icon from '../common/Icon.vue'
 
-defineProps<{ local?: boolean; entries: RemoteEntry[]; marked: Set<string>; ready: boolean }>()
+defineProps<{ local?: boolean; showParent?: boolean; entries: RemoteEntry[]; marked: Set<string>; ready: boolean }>()
 defineEmits<{
   choose: [file: RemoteEntry, e: MouseEvent]
   open: [file: RemoteEntry]
   rename: [file: RemoteEntry]
   context: [e: MouseEvent, file?: RemoteEntry]
+  up: []
   clear: []
   scroll: []
 }>()
@@ -25,8 +26,16 @@ function kind(row: RemoteEntry) {
 <template>
   <div class="entries" :class="local ? 'local-list' : 'file-list'" @click.self="$emit('clear')"
     @scroll="$emit('scroll')" @contextmenu.prevent="$emit('context', $event)">
-    <div class="columns headings">
-      <span>名称</span><span class="meta"><span>大小</span><span>类型</span></span><span>修改时间</span>
+    <div class="list-top">
+      <div class="columns headings">
+        <span>名称</span><span class="meta"><span>大小</span><span>类型</span></span><span>修改时间</span>
+      </div>
+      <!-- 导航行独立于 entries，不能加入多选、传输或文件操作。 -->
+      <button v-if="showParent" type="button" class="columns parent-row" title="返回上级目录" aria-label=".. 上级目录"
+        :disabled="!ready" @contextmenu.stop.prevent @click="$emit('clear')"
+        @dblclick="!$event.ctrlKey && !$event.shiftKey && $emit('up')" @keydown.enter.prevent="!$event.repeat && $emit('up')">
+        <span class="file-label"><Icon name="ssh" class="folder" /><span>..</span></span>
+      </button>
     </div>
     <button v-for="entry in entries" :class="{ ordinary: entry.directory || entry.regular }" :key="entry.name" class="columns" :title="entry.name"
       :disabled="!ready || (!entry.directory && !entry.regular)" :aria-pressed="marked.has(entry.name)"
@@ -61,7 +70,10 @@ function kind(row: RemoteEntry) {
 .entries button.ordinary:disabled .icon { opacity: 1; filter: none }
 .file-label .icon { color: var(--muted); width: 14px; height: 14px }
 .file-label .folder { color: #b47a12; fill: #ffcf64 }
-.headings { position: sticky; top: 0; height: 25px; border-bottom-color: var(--line); background: var(--paper); z-index: 1 }
+.list-top { position: sticky; top: 0; z-index: 1; background: var(--paper) }
+.headings { height: 25px; border-bottom-color: var(--line) }
+.file-list:has(.parent-row) { scroll-padding-top: 46px }
+.parent-row:focus { background: var(--selected); border-color: var(--highlight) }
 .headings .meta span, .headings > span:last-child { border-left: 1px solid var(--line) }
 .entries p { text-align: center; color: var(--muted) }
 @container (max-width: 455px) {

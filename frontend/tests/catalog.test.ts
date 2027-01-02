@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { folderPaths, listRows, localTime, parentFolder, pastedProfile, snapshotProfile } from '../src/core/catalog'
+import { folderPaths, listRows, localTime, parentFolder, pastedProfile, snapshotProfile, sessionTree, treeRows } from '../src/core/catalog'
 import { profilesError } from '../src/core/ssh'
 import { usePreferences } from '../src/core/settings'
 import { memoryPreferences } from './fixtures'
@@ -80,4 +80,18 @@ it('多级目录合并显式空目录和旧分组，搜索严格限定子树', (
   expect(parentFolder(data[0].group)).toBe('A\\B')
   expect(listRows(data, 'A', '', 0, false, extra).map(row => row.name)).toEqual(['B', 'D'])
   expect(listRows(data, 'A', 'ssh', 0, false, extra).map(row => row.key)).toEqual(['p0'])
+})
+
+it('侧边栏补齐多级父目录，保留空文件夹、同名会话与数字顺序', () => {
+  const nested = { ...base, group: '服务\\节点\\集群', description: 'Build' }
+  const root = sessionTree([base, { ...nested, name: '终端 10', description: '' }, nested], ['服务\\备份'])
+  const visible = (q = '', closed: string[] = []) => treeRows(root, q, new Set(closed))
+  expect(root.children).toHaveLength(2)
+  expect(visible().map(r => r.node.name)).toEqual(['所有会话', '服务', '备份', '节点', '集群', '终端 2', '终端 10', '终端 2'])
+  expect(visible('', ['g服务\\节点']).map(r => r.depth)).toEqual([0, 1, 2, 2, 1])
+  expect(visible(' build ').map(r => r.node.name)).toEqual(['所有会话', '服务', '节点', '集群', '终端 2'])
+  expect(visible('备份').at(-1)?.node.children).toEqual([])
+  expect(visible('不存在')).toHaveLength(1)
+  expect(visible('', ['g'])).toHaveLength(1)
+  expect(visible().at(-1)?.node.key).not.toBe(visible('build').at(-1)?.node.key)
 })

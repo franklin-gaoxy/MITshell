@@ -27,7 +27,7 @@ export function useShell() {
   const host = createHost()
   const fileTarget = ref<Id>()
   const composer = ref<InstanceType<typeof ComposePane>>()
-  const bars = reactive({ toolbar: true, address: true, status: true, quick: true, compose: false })
+  const bars = reactive({ toolbar: true, address: true, status: true, sidebar: false, quick: true, compose: false })
   // 顶部开关复用全局偏好持久化，固定模式不覆盖原来的记忆值。
   async function toggleHeader() {
     if (modal() || prefs.saving || prefs.headerMode !== 'remember') return
@@ -153,6 +153,7 @@ export function useShell() {
       case 'reconnect': return ws.session(id)?.connected !== false || !!ws.session(id)?.pending
       case 'session-properties': return prefs.saving || !ws.session(id) || !!ws.session(id)?.pending
       case 'default-properties': return prefs.saving
+      case 'session-sidebar': return !bars.sidebar && prefs.saving
       case 'new-tab': case 'ssh': return prefs.saving
       case 'copy': return !selected.value || !terms.get(id)?.hasSelection()
       case 'submit': return !canCompose() || !bars.compose || !ws.draftText
@@ -170,6 +171,7 @@ export function useShell() {
   function pressed(action: Action) {
     if (action.startsWith('style-')) return action === 'style-' + prefs.uiStyle
     if (action === 'toolbar' || action === 'address' || action === 'status') return bars[action]
+    if (action === 'session-sidebar') return bars.sidebar
     if (action === 'quick-bar') return bars.quick
     if (action === 'compose-pane') return bars.compose
   }
@@ -344,11 +346,13 @@ export function useShell() {
         return
       }
       // 管理器重新打开时同步其他窗口和 MCP 的更新，不覆盖正在编辑的副本。
-      if (['ssh', 'new-tab', 'session-properties', 'default-properties', 'highlights', 'settings', 'mouse', 'keys'].includes(action)) {
+      if ((action === 'session-sidebar' && !bars.sidebar) || ['ssh', 'new-tab', 'session-properties', 'default-properties', 'highlights', 'settings', 'mouse', 'keys'].includes(action)) {
         refreshing.value = true
-        try { await prefs.load(host.preferences) }
+        let loaded: boolean
+        try { loaded = await prefs.load(host.preferences) }
         finally { refreshing.value = false }
         status.value = prefs.notice
+        if (!loaded && profile) return
         if (modal() || (id && !ws.session(id))) return
       }
       switch (action) {
@@ -384,7 +388,11 @@ export function useShell() {
           return
         }
         case 'logs': return logs.open(id)
-        case 'ssh': return ssh.open(id)
+        case 'session-sidebar':
+          bars.sidebar = !bars.sidebar
+          if (!bars.sidebar) activate(ws.active)
+          return
+        case 'ssh': return profile ? ssh.openSaved(id, profile) : ssh.open(id)
         case 'disconnect': return ssh.disconnect(id)
         case 'reconnect': return ssh.open(id, ws.session(id)?.profile, true)
         case 'dup-tab': {

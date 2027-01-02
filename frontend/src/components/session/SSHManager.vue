@@ -249,7 +249,7 @@ async function pickKey() {
     @save="saveMultiple" @cancel="cancel" />
   <BatchSessionDialog v-if="batch" :keys="ssh.host.keys" :initial="batch" :profiles="profiles" :groups="groups" :busy="ssh.busy"
     :error="error" :submit="createBatch" @clear-error="ssh.error = ''" @cancel="cancel" />
-  <SessionProperties v-if="editor" :keys="ssh.host.keys" :initial="editor.profile" :mode="panel.editor?.mode" :editing="editor.index >= 0"
+  <SessionProperties v-if="editor" :logs="ssh.host.logs" :directory="ssh.host.directory" :keys="ssh.host.keys" :initial="editor.profile" :mode="panel.editor?.mode" :editing="editor.index >= 0"
     :groups="groups" :busy="ssh.busy" :error="login ? '' : error"
     @save="save" @browse="emit('browse', $event)" @login="attempt" @save-connect="save($event, true)" @cancel="cancel" />
   <DialogFrame v-if="removing !== undefined" title="删除会话" class="ssh-confirm" @cancel="cancel">
@@ -268,7 +268,7 @@ async function pickKey() {
     <footer><button :disabled="stopping" @click="stopping = true">{{ stopping ? '正在停止…' : '停止后续连接' }}</button></footer>
   </DialogFrame>
   <DialogFrame v-if="login" class="ssh-login"
-    :title="panel.multiple ? progress : panel.reconnect ? '重新连接' : panel.initial ? '复制 SSH 连接' : 'SSH 登录'" @cancel="cancel">
+    :title="panel.multiple ? progress : panel.reconnect ? '重新连接' : panel.initial && !panel.saved ? '复制 SSH 连接' : 'SSH 登录'" @cancel="cancel">
     <div class="login-body" :inert="loading">
       <strong>{{ login.name }}</strong>
       <code>{{ endpoint(login) }}</code>

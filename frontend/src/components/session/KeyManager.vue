@@ -59,9 +59,10 @@ async function save() {
   finally { passphrase.value = ''; busy.value = false }
 }
 // 剪贴板仅包含可部署到服务器的公钥。
-async function copyPublic() {
+async function copyPublic(event: MouseEvent) {
+  const view = (event.currentTarget as HTMLElement).ownerDocument.defaultView!
   if (!current.value) return
-  try { await navigator.clipboard.writeText(current.value.public); copied.value = true }
+  try { await view.navigator.clipboard.writeText(current.value.public); copied.value = true }
   catch { error.value = '复制失败，请选中下方公钥手动复制。' }
 }
 // 放弃尚未提交的表单，不影响已保存的密钥。
@@ -117,7 +118,6 @@ function cancel() {
 </template>
 
 <style scoped>
-.key-manager { width: min(650px, 95vw) }
 section { padding: 10px 12px; overflow: auto }
 fieldset { min-width: 0; border: 1px solid var(--line); margin: 6px 0; padding: 10px }
 label { display: grid; grid-template-columns: 82px minmax(0, 1fr); align-items: center; margin: 7px 0 }

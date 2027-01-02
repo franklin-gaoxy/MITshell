@@ -3,7 +3,7 @@
 export type Focus = 'terminal' | 'composer' | 'field' | 'dialog'
 export type Action = `tab-${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10}` | 'copy' | 'paste' | 'submit' | 'fullscreen' | 'split' | 'settings'
   | 'new-tab' | 'dup-tab' | 'close-tab' | 'split-down' | 'merge' | 'new-window'
-  | 'split-right' | 'quick-bar' | 'compose-pane' | 'about' | 'quit'
+  | 'split-right' | 'session-sidebar' | 'quick-bar' | 'compose-pane' | 'about' | 'quit'
   | 'log-start' | 'log-stop' | 'log-pause' | 'log-resume' | 'log-dir' | 'log-file'
   | 'screen-select' | 'clear-screen' | 'clear-history' | 'clear-all'
   | 'files' | 'logs' | 'find' | 'display' | 'ssh' | 'disconnect' | 'reconnect' | 'session-properties' | 'default-properties' | 'toolbar' | 'address' | 'status' | 'mouse' | 'keys'
@@ -60,6 +60,7 @@ export const actionTable: readonly ActionDef[] = [
   { id: 'merge', label: '取消拆分', hint: '', bindings: [] },
   { id: 'new-window', label: '新建窗口', hint: '', bindings: [] },
   { id: 'split-right', label: '向右拆分', hint: '', bindings: [] },
+  { id: 'session-sidebar', label: '会话管理器侧边栏', hint: '', bindings: [] },
   { id: 'quick-bar', label: '快速命令栏', hint: '', bindings: [] },
   { id: 'compose-pane', label: '撰写窗格', hint: '', bindings: [] },
   { id: 'style-default', label: '默认', hint: '', bindings: [] },

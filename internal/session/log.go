@@ -16,31 +16,40 @@ import (
 )
 
 type LogOptions struct {
-	Mode      string `json:"mode"`
-	Folder    string `json:"folder"`
-	Prefix    string `json:"prefix"`
-	SizeMiB   int    `json:"sizeMiB"`
-	Days      int    `json:"days"`
-	Timestamp bool   `json:"timestamp"`
+	Directory  string `json:"directory,omitempty"`
+	Filename   string `json:"filename,omitempty"`
+	TimeFormat string `json:"timeFormat,omitempty"`
+	Mode       string `json:"mode"`
+	Folder     string `json:"folder"`
+	Prefix     string `json:"prefix"`
+	SizeMiB    int    `json:"sizeMiB"`
+	Days       int    `json:"days"`
+	Timestamp  bool   `json:"timestamp"`
 }
 
 var safeLabel = regexp.MustCompile(`^[\p{Han}a-zA-Z0-9_-]{1,32}$`)
 var ownFile = regexp.MustCompile(`^\d{8}T\d{6}Z-[a-f0-9]{32}-\d{6,}\.(txt|bin)$`)
 
 func (o LogOptions) valid() bool {
-	return (o.Mode == "raw" || o.Mode == "text") && safeLabel.MatchString(o.Folder) && safeLabel.MatchString(o.Prefix) &&
-		o.SizeMiB >= 1 && o.SizeMiB <= 1024 && o.Days >= 0 && o.Days <= 3650
+	if (o.Mode != "raw" && o.Mode != "text") || o.SizeMiB < 1 || o.SizeMiB > 1024 {
+		return false
+	}
+	if o.Filename != "" {
+		return o.validTemplate()
+	}
+	return o.Directory == "" && o.TimeFormat == "" && safeLabel.MatchString(o.Folder) && safeLabel.MatchString(o.Prefix) && o.Days >= 0 && o.Days <= 3650
 }
 
 // All writes belong to a single connection. The consumer pulls only one block
 // at a time and no additional in-memory logging queue is needed.
 type recorder struct {
-	mu     sync.Mutex
-	log    *logFile
-	closed bool
-	paused bool
-	last   string
-	fail   func()
+	identity logIdentity
+	mu       sync.Mutex
+	log      *logFile
+	closed   bool
+	paused   bool
+	last     string
+	fail     func()
 }
 
 type logFile struct {
@@ -54,6 +63,9 @@ type logFile struct {
 
 func (l *logFile) open() error {
 	l.part++
+	if l.opts.Filename != "" {
+		return l.openNamed()
+	}
 	ext := "txt"
 	if l.opts.Mode == "raw" {
 		ext = "bin"
@@ -81,6 +93,9 @@ func (l *logFile) finish() error {
 	}
 	if closeErr != nil {
 		return closeErr
+	}
+	if l.opts.Filename != "" {
+		return nil
 	}
 	return os.Rename(f.Name(), f.Name()[:len(f.Name())-len(".partial")])
 }
@@ -159,23 +174,40 @@ func (m *Manager) StartLog(id string, opts LogOptions) (string, error) {
 	if rec.log != nil {
 		return "", errors.New("该会话已开启日志")
 	}
-	dir := filepath.Join(m.LogRoot(), "group-"+opts.Folder)
+	dir := m.LogRoot()
+	if opts.Filename == "" {
+		dir = filepath.Join(dir, "group-"+opts.Folder)
+	} else if opts.Directory != "" {
+		dir = opts.Directory
+	}
 	if os.MkdirAll(dir, 0700) != nil {
 		return "", errors.New("无法创建日志目录")
 	}
-	prefix := "MITshell-" + opts.Prefix + "-"
-	if opts.Days > 0 && expire(dir, prefix, time.Now().AddDate(0, 0, -opts.Days)) != nil {
-		return "", errors.New("无法清理过期日志，未启用记录")
+	l := &logFile{opts: opts, limit: int64(opts.SizeMiB) << 20}
+	if opts.Filename != "" {
+		path, err := rec.identity.path(dir, opts.Filename, time.Now())
+		if err != nil {
+			return "", err
+		}
+		l.base = path
+		l.plain.identity, l.plain.format = rec.identity, opts.TimeFormat
+	} else {
+		prefix := "MITshell-" + opts.Prefix + "-"
+		if opts.Days > 0 && expire(dir, prefix, time.Now().AddDate(0, 0, -opts.Days)) != nil {
+			return "", errors.New("无法清理过期日志，未启用记录")
+		}
+		var nonce [16]byte
+		rand.Read(nonce[:])
+		l.base = filepath.Join(dir, prefix+time.Now().UTC().Format("20060102T150405Z")+"-"+hex.EncodeToString(nonce[:]))
 	}
-	var nonce [16]byte
-	rand.Read(nonce[:])
-	base := prefix + time.Now().UTC().Format("20060102T150405Z") + "-" + hex.EncodeToString(nonce[:])
-	l := &logFile{opts: opts, base: filepath.Join(dir, base), limit: int64(opts.SizeMiB) << 20}
 	if l.open() != nil {
 		return "", errors.New("无法创建日志文件，请检查权限和磁盘空间")
 	}
 	rec.log = l
 	rec.paused = false
+	if opts.Filename != "" {
+		return l.file.Name(), nil
+	}
 	return l.base, nil
 }
 
@@ -193,7 +225,8 @@ func (m *Manager) PauseLog(id string, paused bool) error {
 	}
 	rec.paused = paused
 	if !paused {
-		rec.log.plain = plainText{}
+		s := &rec.log.plain
+		s.state, s.cr, s.inLine = 0, false, false
 	}
 	return nil
 }
@@ -236,9 +269,11 @@ func (rec *recorder) stop(closing bool) error {
 		rec.last = l.file.Name()
 		rec.log = nil
 		if l.finish() != nil {
-			return errors.New("日志未能完整保存，请检查磁盘和 .partial 文件")
+			return errors.New("日志未能完整保存，请检查磁盘和日志文件")
 		}
-		rec.last = rec.last[:len(rec.last)-len(".partial")]
+		if l.opts.Filename == "" {
+			rec.last = rec.last[:len(rec.last)-len(".partial")]
+		}
 	}
 	return nil
 }
@@ -276,6 +311,9 @@ func (r rawReader) Read(p []byte) (int, error) {
 // Strip terminal control strings even when split across reads. This is a
 // transcript, not a screen emulator. Keep newlines and tabs.
 type plainText struct {
+	identity   logIdentity
+	format     string
+	line       int
 	state      byte
 	cr, inLine bool
 }
@@ -336,7 +374,13 @@ func (s *plainText) filter(p []byte, stamp bool) []byte {
 			continue
 		}
 		if stamp && !s.inLine {
-			out.WriteString(time.Now().Format("[2006-01-02 15:04:05.000] "))
+			if s.format == "" {
+				out.WriteString(time.Now().Format("[2006-01-02 15:04:05.000] "))
+			} else {
+				s.line++
+				out.WriteString(s.identity.expand(s.format, time.Now(), s.line, false))
+				out.WriteByte(' ')
+			}
 		}
 		out.WriteRune(ch)
 		s.inLine = ch != '\n'

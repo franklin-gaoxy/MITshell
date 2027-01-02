@@ -276,3 +276,12 @@ func TestDesktopAuth(t *testing.T) {
 	t.Setenv(env, secret)
 	try("")
 }
+
+func TestLocalLogSettingsArePrivate(t *testing.T) {
+	p := map[string]any{"name": "sample", "group": "", "user": "demo", "host": "demo.invalid", "port": float64(22),
+		"logging": map[string]any{"directory": `H:\logs`, "autoStart": true}}
+	c := catalog{}
+	if !validProfile(p) || c.describe(p)["profile"].(map[string]any)["logging"] != nil || p["logging"] == nil {
+		t.Fatal("会话日志配置应保留在桌面端")
+	}
+}

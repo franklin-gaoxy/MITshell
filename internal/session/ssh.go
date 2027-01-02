@@ -272,6 +272,7 @@ func (m *Manager) Connect(ctx context.Context, req Request) (Result, error) {
 	rand.Read(nonce[:])
 	id := "ssh-" + hex.EncodeToString(nonce[:])
 	r := &remote{conn: conn, client: client, input: input, shell: shell, codec: codec}
+	r.record.identity = logIdentity{name: req.Name, user: req.User, host: req.Host}
 	r.output = decodeOutput(rawReader{reader, &r.record}, codec)
 	r.record.fail = func() {
 		if m.OnLogFailure != nil {

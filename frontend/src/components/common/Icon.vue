@@ -31,6 +31,7 @@ const paths: Record<string, string> = {
   'default-properties': 'M2 2h9l3 3v9H2zM10 2v4h4M5 8h6M5 11h4',
   'session-properties': 'M7 12H1.5V2.5h11V7M11.5 9a2.5 2.5 0 1 0 .01 0M11.5 8v1m0 5v1M8 11.5h1m5 0h1M9 9l.7.7m3.6 3.6.7.7M9 14l.7-.7m3.6-3.6L14 9',
   'compose-pane': 'M2 13.5h12M3 11l1-4 6-6 3 3-6 6zM4 7l3 3',
+  'session-sidebar': 'M1.5 2.5h13v11h-13zM6 3v10M3 5h1M3 7.5h1M3 10h1',
   'quick-bar': 'M10 14H1.5V2H13v5M4 5h1v1H4zM8 5h1v1H8zM4 9h1v1H4zM8 9h1v1H8zM12 9v5l3-2.5z',
   command: 'M10 14H1V2h12v5M4 5h6M7 5v6M12 9v5l3-2.5z',
   'send-command': 'M1.5 1.5L14.5 8l-13 6.5L4 8zM4 8h10',

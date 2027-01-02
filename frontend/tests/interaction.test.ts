@@ -47,7 +47,7 @@ describe('键位弦与用户键位层', () => {
     expect(menuMnemonic({ ...term('c'), alt:true })).toBe('C')
     // 无默认键位的动作由菜单和按钮等入口触发
     expect(actionTable.filter(d => !d.bindings.length).map(d => d.id)).toEqual(['new-tab', 'dup-tab', 'close-tab', 'split-down', 'merge', 'new-window',
-      'split-right', 'quick-bar', 'compose-pane', 'style-default', 'style-light', 'style-dark', 'style-xshell', 'style-custom', 'style-edit', 'style-import',
+      'split-right', 'session-sidebar', 'quick-bar', 'compose-pane', 'style-default', 'style-light', 'style-dark', 'style-xshell', 'style-custom', 'style-edit', 'style-import',
       'about', 'files', 'log-start', 'log-stop', 'log-pause', 'log-resume', 'log-dir', 'log-file',
       'screen-select', 'clear-screen', 'clear-history', 'clear-all', 'logs', 'display', 'ssh', 'disconnect', 'reconnect', 'session-properties', 'default-properties', 'toolbar', 'address', 'status', 'mouse', 'keys', 'manage-keys', 'highlights', 'manage-commands', 'history', 'send-selection', 'send-to', 'quit'])
   })

@@ -6,7 +6,7 @@ const emit = defineEmits<{ show: [title: string, anchor: HTMLElement, items: (Ac
 const menus: { title: string; items: (Action | null)[] }[] = [
   { title: '文件(F)', items: ['new-tab', 'ssh', 'files', 'logs', null, 'disconnect', 'reconnect', null, 'session-properties', 'default-properties', null, 'dup-tab', 'close-tab', null, 'quit'] },
   { title: '编辑(E)', items: ['copy', 'paste', 'find', null, 'submit', 'send-selection', 'send-to', null, 'history'] },
-  { title: '查看(V)', items: ['display', null, 'toolbar', 'address', 'status', null, 'compose-pane', 'quick-bar', null, 'fullscreen'] },
+  { title: '查看(V)', items: ['display', null, 'toolbar', 'address', 'status', null, 'session-sidebar', 'compose-pane', 'quick-bar', null, 'fullscreen'] },
   { title: '工具(T)', items: ['mouse', 'keys', null, 'manage-keys', 'highlights', 'manage-commands', 'history', null, 'settings'] },
   { title: '选项卡(B)', items: ['new-tab', 'dup-tab', null, 'close-tab'] },
   { title: '窗口(W)', items: ['new-window', null, 'split-right', 'split-down', 'merge', null, 'split'] },

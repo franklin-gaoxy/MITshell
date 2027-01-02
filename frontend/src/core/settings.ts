@@ -286,8 +286,9 @@ export const usePreferences = defineStore('preferences', {
         this.notice = notice ?? ''
       } catch (err) {
         this.notice = err instanceof Error ? err.message : '读取设置失败'
-      }
-      this.ready = true
+        return false
+      } finally { this.ready = true }
+      return true
     },
     // 单独保存命令库或高度，不让并发操作覆盖更新后的设置。
     async update(port: PreferencesPort, patch: Layer) {

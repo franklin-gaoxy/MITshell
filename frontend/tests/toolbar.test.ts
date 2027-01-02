@@ -4,6 +4,7 @@ import { createPinia } from 'pinia'
 import { EditorView } from '@codemirror/view'
 import { createApp, nextTick } from 'vue'
 import App from '../src/App.vue'
+import { readFileSync } from 'node:fs'
 import { useWorkspace } from '../src/core/workspace'
 import { settingsError, usePreferences } from '../src/core/settings'
 import { baseline, blocked, disabled, rights, setRule } from '../src/core/aiPolicy'
@@ -15,7 +16,7 @@ const host = vi.hoisted(() => ({
   directory: { DataDirectory: vi.fn(), PickDataDirectory: vi.fn(), SavePreferencesAt: vi.fn() },
   saveCatalog: vi.fn(), saveBatch: vi.fn(), titleTheme: vi.fn(), onLogFailure: () => vi.fn(),
   onAI: vi.fn(), replyAI: vi.fn(),
-  logs: { StartLog: vi.fn(), PauseLog: vi.fn(), StopLog: vi.fn() },
+  logs: { PickLogDirectory: vi.fn(), StartLog: vi.fn(), PauseLog: vi.fn(), StopLog: vi.fn() },
   transport: { send: vi.fn() },
   files: { PauseTransfer: vi.fn(), EditRemote: vi.fn(), ListRemoteEdits: vi.fn(), StopRemoteEdit: vi.fn(), PickEditor: vi.fn(), ListLocal: vi.fn(), TransferItem: vi.fn(), BatchRemote: vi.fn(), ListRemote: vi.fn(), TransferFile: vi.fn(), TransferFolder: vi.fn(), ChangeRemote: vi.fn(), CancelTransfer: vi.fn() },
   onFileProgress: vi.fn(),
@@ -23,7 +24,7 @@ const host = vi.hoisted(() => ({
   secrets: { LoadSecret: vi.fn(), SaveSecret: vi.fn(), DeleteSecret: vi.fn() },
   ssh: { ReadSSH: vi.fn(), ResizeSSH: vi.fn(), CloseSSH: vi.fn(), ConnectSSH: vi.fn() },
 }))
-vi.mock('../src/adapters/host', () => ({ createHost: () => host }))
+vi.mock('../src/adapters/host', () => ({ createHost: () => host, desktopBridge: () => undefined }))
 // 记录终端组件的事件入口，按需模拟输入，避免连接真实服务器。
 const terminalEvents = vi.hoisted(() => vi.fn())
 vi.mock('../src/components/terminal/TerminalView.vue', () => ({ default: {
@@ -184,7 +185,7 @@ it('输入本地路径，使用 VS Code 自动回传并在任务中停止', asyn
   input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
   await settle()
   expect(host.files.ListLocal).toHaveBeenLastCalledWith('ssh-edit', 'v', 'path', 'D:/work')
-  await rightClick(button('.file-list button'))
+  await rightClick(button('.file-list button[aria-pressed]'))
   clickText('.files .catalog-menu', '使用本地编辑器打开…')
   await settle()
   for (const choice of root.querySelectorAll<HTMLSelectElement>('.remote-editor select')) {
@@ -200,6 +201,65 @@ it('输入本地路径，使用 VS Code 自动回传并在任务中停止', asyn
   await settle()
   expect(host.files.StopRemoteEdit).toHaveBeenCalledWith('ssh-edit', job.remote)
   expect(host.transport.send).not.toHaveBeenCalled()
+})
+
+it('远程列表置顶的上级目录只导航，空目录可返回，根目录和本地列表不显示', async () => {
+  useWorkspace().attach('ssh-up', first, '', false)
+  const file = { name: 'demo.txt', directory: false, regular: true, size: 20, modified: 0 }
+  host.files.ListRemote.mockImplementation(async (_id: string, path: string) => {
+    if (!path) return { path: '/work/src', entries: [file] }
+    return { path: path === '/work/src/..' ? '/work' : '/', entries: [] }
+  })
+  host.files.ListLocal.mockResolvedValue({ path: 'H:/work', token: 'v', parent: true, entries: [] })
+  await nextTick()
+  button('[aria-label="文件上传与下载（SFTP）"]').click()
+  await settle()
+  expect(root.querySelector('.local-list .parent-row')).toBeNull()
+  const up = button('.file-list button')
+  expect(up.textContent?.trim()).toBe('..')
+  up.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ctrlKey: true, key: 'a' }))
+  await nextTick()
+  expect(root.querySelectorAll('.file-list [aria-pressed=true]')).toHaveLength(1)
+  expect(up.hasAttribute('aria-pressed')).toBe(false)
+  up.click()
+  await nextTick()
+  expect(root.querySelector('.file-list [aria-pressed=true]')).toBeNull()
+  expect(host.files.ListRemote).toHaveBeenCalledTimes(1)
+  up.dispatchEvent(new MouseEvent('dblclick'))
+  await settle()
+  expect(host.files.ListRemote).toHaveBeenLastCalledWith('ssh-up', '/work/src/..')
+  expect(root.querySelector('.file-list')?.textContent).toContain('此目录为空')
+  const key = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, repeat: false })
+  const next = button('.file-list .parent-row')
+  expect(next.disabled).toBe(false)
+  // 新目录重新挂载了列表，按键时间须晚于 Vue 注册事件的时间。
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 20)
+  expect(next.dispatchEvent(key)).toBe(false)
+  clock.mockRestore()
+  await settle()
+  expect(host.files.ListRemote).toHaveBeenLastCalledWith('ssh-up', '/work/..')
+  expect(root.querySelector('.file-list .parent-row')).toBeNull()
+  expect(button('.file-path [aria-label="上一级目录"]').disabled).toBe(true)
+  expect(host.files.TransferItem).not.toHaveBeenCalled()
+  expect(host.files.BatchRemote).not.toHaveBeenCalled()
+})
+
+it('文件列表仍在加载时，传输窗口已经使用双栏尺寸', async () => {
+  const style = document.createElement('style')
+  // happy-dom 不解析 dvh，固定视口测试中使用等高的 vh。
+  style.textContent = readFileSync('src/styles/dialogs.css', 'utf8').replaceAll('dvh', 'vh')
+  document.head.append(style)
+  try {
+    useWorkspace().attach('ssh-sizing', first, '', false)
+    host.files.ListRemote.mockImplementationOnce(() => new Promise(() => {}))
+    await nextTick()
+    button('[aria-label="文件上传与下载（SFTP）"]').click()
+    await settle()
+    const dialog = root.querySelector<HTMLDialogElement>('dialog.files')!
+    const css = getComputedStyle(dialog)
+    expect(parseFloat(css.width)).toBeCloseTo(window.innerWidth * 0.96)
+    expect(parseFloat(css.height)).toBeCloseTo(window.innerHeight * 0.94)
+  } finally { style.remove() }
 })
 
 // 双栏按目录快照传输，进度必须同时匹配会话和当前行，取消后不能继续下一项。
@@ -254,7 +314,7 @@ it('双栏传输显示真实进度并隔离本地多选、会话和取消操作'
   expect(root.querySelectorAll('.queue tbody tr')).toHaveLength(2)
   expect(root.querySelector('.queue tbody')?.textContent).not.toContain('等待中')
   host.files.TransferItem.mockResolvedValueOnce({ name: file.name, skipped: 0 })
-  button('.file-list button').dispatchEvent(new MouseEvent('dblclick'))
+  button('.file-list button[aria-pressed]').dispatchEvent(new MouseEvent('dblclick'))
   await settle()
   expect(host.files.TransferItem).toHaveBeenLastCalledWith('ssh-dual', expect.objectContaining({
     token: 'view-1', remote: '/work', name: file.name, folder: false, upload: false,
@@ -294,11 +354,11 @@ it('文件传输始终绑定打开窗口时的会话和已浏览的目录', asyn
   files.click()
   await settle()
   expect(host.files.ListRemote).toHaveBeenCalledWith('ssh-files', '')
-  button('.file-list button').dispatchEvent(new MouseEvent('dblclick'))
+  button('.file-list button[aria-pressed]').dispatchEvent(new MouseEvent('dblclick'))
   await settle()
   expect(host.files.ListRemote).toHaveBeenLastCalledWith('ssh-files', '/资料')
   // 图标与文件名独立排在名称列内，长名称截断时仍能悬停查看原文。
-  const row = button('.file-list button')
+  const row = button('.file-list button[aria-pressed]')
   expect(row.children).toHaveLength(3)
   expect(row.querySelector('.file-label > svg + .file-name')?.textContent).toBe(file.name)
   expect(row.title).toBe(file.name)
@@ -308,7 +368,7 @@ it('文件传输始终绑定打开窗口时的会话和已浏览的目录', asyn
   await settle()
   expect(host.files.TransferFile).toHaveBeenLastCalledWith('ssh-files', '/资料', true)
   expect(root.querySelector('.feedback')?.textContent).toContain('已上传')
-  button('.file-list button').click()
+  button('.file-list button[aria-pressed]').click()
   await nextTick()
   clickText('.file-tools', '下载…')
   await settle()
@@ -341,8 +401,8 @@ it('SFTP 右键可以下载文件夹、上传目录和改名，空白菜单支�
     button(selector).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
     await nextTick()
   }
-  button('.file-list button:last-child').click()
-  await menu('.file-list button')
+  button('.file-list button[aria-pressed]:last-child').click()
+  await menu('.file-list button[aria-pressed]')
   clickText('.files [role=menu]', '下载…')
   await settle()
   expect(host.files.TransferFolder).toHaveBeenCalledWith('ssh-folder', '/work/资料', false)
@@ -350,11 +410,11 @@ it('SFTP 右键可以下载文件夹、上传目录和改名，空白菜单支�
   clickText('.file-tools', '上传文件夹…')
   await settle()
   expect(host.files.TransferFolder).toHaveBeenLastCalledWith('ssh-folder', '/work', true)
-  await menu('.file-list button:last-child')
+  await menu('.file-list button[aria-pressed]:last-child')
   clickText('.files [role=menu]', '下载…')
   await settle()
   expect(host.files.TransferFile).toHaveBeenCalledWith('ssh-folder', '/work/项目.txt', false)
-  await menu('.file-list button:last-child')
+  await menu('.file-list button[aria-pressed]:last-child')
   clickText('.files [role=menu]', '重命名F2')
   await nextTick()
   // 向编辑框提交新名称。
@@ -388,7 +448,7 @@ it('SFTP 选择移动目标后同名冲突可以取消', async () => {
   await nextTick()
   button('[aria-label="文件上传与下载（SFTP）"]').click()
   await settle()
-  button('.file-list button').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }))
+  button('.file-list button[aria-pressed]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }))
   await nextTick()
   clickText('.files [role=menu]', '移动到…')
   await settle()
@@ -417,7 +477,7 @@ it('SFTP 混选文件夹及文件，支持范围、全选、批量下载和移�
   await nextTick()
   button('[aria-label="文件上传与下载（SFTP）"]').click()
   await settle()
-  const rows = [...root.querySelectorAll<HTMLButtonElement>('.file-list button')]
+  const rows = [...root.querySelectorAll<HTMLButtonElement>('.file-list button[aria-pressed]')]
   // 从选区内打开右键菜单，操作必须针对整组。
   async function choose(action: string) {
     rows[0].dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
@@ -604,6 +664,55 @@ function clickText(scope: string, label: string) {
   expect(item, label).toBeTruthy()
   item!.click()
 }
+
+it('默认日志选择目录和取消选择，新建时继承，指纹通过后自动开始，当前属性可单独关闭', async () => {
+  host.directory.DataDirectory.mockResolvedValueOnce({ root: 'H:\\data' })
+  host.logs.PickLogDirectory.mockResolvedValueOnce('H:\\test-logs').mockResolvedValueOnce('')
+  button('[aria-label="选择会话属性"]').click()
+  await nextTick()
+  button('.property-menu button:nth-child(2)').click()
+  await settle()
+  clickText('.ssh-properties', '日志记录')
+  await settle()
+  const directory = root.querySelector<HTMLInputElement>('#log-folder')!
+  expect(directory.placeholder).toBe('H:\\data\\logs')
+  for (let i = 0; i < 2; i++) {
+    button('[aria-label="选择日志保存目录"]').click()
+    await settle()
+    expect(directory.value).toBe('H:\\test-logs')
+  }
+  button('.log-fields input[type=checkbox]').click()
+  await nextTick()
+  clickText('.ssh-properties footer', '确定')
+  await settle()
+  expect(saved.sessionDefaults).toMatchObject({ logging: { autoStart: true, directory: 'H:\\test-logs' } })
+  expect(saved.profiles).toEqual([first, other])
+  const ws = useWorkspace()
+  const profile = { ...newProfile(saved.sessionDefaults), ...first, name: '日志样例' }
+  ws.attach('ssh-test', profile, '', false)
+  await nextTick()
+  host.secrets.LoadSecret.mockResolvedValueOnce({ found: true, value: { method: 'password', password: '', keyFile: '' } })
+  host.ssh.ConnectSSH.mockResolvedValueOnce({ fingerprint: 'sample' }).mockResolvedValueOnce({ id: 'ssh-copy', fingerprint: '' })
+  host.logs.StartLog.mockResolvedValueOnce('sample.log')
+  button('.tab.current .tab-title').dispatchEvent(new MouseEvent('dblclick', { button: 0 }))
+  await settle()
+  expect(host.logs.StartLog).not.toHaveBeenCalled()
+  button('.ssh-login .primary').click()
+  await settle()
+  expect(host.logs.StartLog).toHaveBeenCalledWith('ssh-copy', profile.logging)
+  expect(ws.session('ssh-copy')?.log?.path).toBe('sample.log')
+  button('[aria-label="当前会话属性"]').click()
+  await settle()
+  clickText('.ssh-properties', '日志记录')
+  await settle()
+  button('.log-fields input[type=checkbox]').click()
+  await nextTick()
+  clickText('.ssh-properties footer', '确定')
+  await settle()
+  expect(ws.session('ssh-copy')?.profile.logging?.autoStart).toBe(false)
+  expect(ws.session('ssh-copy')?.log?.path).toBe('sample.log')
+  expect(newProfile(saved.sessionDefaults).logging?.autoStart).toBe(true)
+})
 
 it('默认属性可预览光标，浏览共享集后写入新建模板', async () => {
   button('[aria-label="选择会话属性"]').click()
@@ -1533,4 +1642,65 @@ it('访问上限收紧会撤销已共享的连接，关闭标签默认被拒绝'
   expect((await call('terminal_read')).code).toBe('NOT_SHARED')
   expect(useWorkspace().session(id)?.connected).toBe(true)
   expect(access.querySelector('option[value="write"]')?.hasAttribute('disabled')).toBe(true)
+})
+
+async function showSidebar() {
+  button('.menubar [data-key=V]').click()
+  await nextTick()
+  clickText('.dropdown', '会话管理器侧边栏')
+  await settle()
+}
+
+it('查看菜单在空工作区可切换侧边栏，搜索展开路径，选中会话只显示公开信息', async () => {
+  saved = { ...saved, profiles: [first, { ...other, description: '部署', port: 2222 }] }
+  await showSidebar()
+  const items = () => [...root.querySelectorAll<HTMLElement>('.session-tree [role=treeitem]')]
+  const values = () => [...root.querySelectorAll('.sidebar-info td span')].map(el => el.textContent)
+  expect(values().slice(0, 3)).toEqual(['所有会话', '文件夹', '2'])
+  items()[2].click()
+  await nextTick()
+  expect(values()).toEqual(['样例', '会话', '', 'two.invalid', 'test', 'SSH', '2222', '部署'])
+  expect(host.secrets.LoadSecret).not.toHaveBeenCalled()
+  items()[1].querySelector<HTMLElement>('.tree-switch')!.click()
+  await nextTick()
+  expect(items()).toHaveLength(3)
+  const input = root.querySelector<HTMLInputElement>('.sidebar-search input')!
+  input.value = 'two.invalid'
+  input.dispatchEvent(new Event('input'))
+  await nextTick()
+  expect(items().map(el => el.getAttribute('aria-level'))).toEqual(['1', '2', '3'])
+  input.value = ''
+  input.dispatchEvent(new Event('input'))
+  await nextTick()
+  expect(items().map(el => el.getAttribute('aria-level'))).toEqual(['1', '2', '2'])
+  button('.sidebar-title button:last-child').click()
+  await nextTick()
+  expect(root.querySelector('.session-sidebar')).toBeNull()
+  await showSidebar()
+  expect(items()).toHaveLength(3)
+})
+
+it('侧边栏双击按分组和端点连接，目录重排不串会话', async () => {
+  await showSidebar()
+  saved = { ...saved, profiles: [other, first] }
+  root.querySelectorAll('.session-tree [role=treeitem]')[2].dispatchEvent(new MouseEvent('dblclick'))
+  await settle()
+  expect(host.secrets.LoadSecret).toHaveBeenCalledWith('分组/样例')
+  expect(root.querySelector('.ssh-login')?.textContent).toContain('SSH 登录')
+  expect(host.ssh.ConnectSSH).not.toHaveBeenCalled()
+})
+
+it('侧边栏阻止使用已变更的连接地址或加载失败的旧配置', async () => {
+  await showSidebar()
+  saved = { ...saved, profiles: [first, { ...other, host: 'changed.invalid' }] }
+  const open = () => root.querySelectorAll('.session-tree [role=treeitem]')[2].dispatchEvent(new MouseEvent('dblclick'))
+  open()
+  await settle()
+  expect(root.textContent).toContain('会话已变更')
+  host.preferences.load.mockRejectedValueOnce(new Error('目录不可用'))
+  open()
+  await settle()
+  expect(root.textContent).toContain('目录不可用')
+  expect(host.secrets.LoadSecret).not.toHaveBeenCalled()
+  expect(host.ssh.ConnectSSH).not.toHaveBeenCalled()
 })

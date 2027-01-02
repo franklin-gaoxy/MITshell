@@ -8,13 +8,14 @@ import { credentialKey, normalizeSecret, rejected, rejectedKeyMessage, rejectedM
 
 // prompt 表示对话框恢复后直接显示登录框，不再自动重连。
 type PropertyEditor = { index: number; profile: Profile; mode: 'current' | 'default' | 'saved' }
-type Panel = { multiple?: boolean; editor?: PropertyEditor; anchor: string; fresh: boolean; initial?: Profile; reconnect: boolean; prompt?: { method: Secret['method']; secret?: Secret; keyFile?: string } }
+type Panel = { saved?: boolean; multiple?: boolean; editor?: PropertyEditor; anchor: string; fresh: boolean; initial?: Profile; reconnect: boolean; prompt?: { method: Secret['method']; secret?: Secret; keyFile?: string } }
 
 export function useSSH(host: ReturnType<typeof createHost>, terms: Map<string, Terminal>,
   activate: (id: string) => void, notice: (err: unknown) => void, output?: (id: string, data: Uint8Array) => void) {
   const ws = useWorkspace()
   const prefs = usePreferences()
   const port = host.ssh
+  const logs = host.logs
   const panel = ref<Panel>()
   // 每个窗口保存一份内存副本，关闭再打开管理器仍可粘贴。
   const copiedProfiles = ref<Profile[]>([])
@@ -27,13 +28,23 @@ export function useSSH(host: ReturnType<typeof createHost>, terms: Map<string, T
     fingerprint.value = ''
     panel.value = { anchor, initial, reconnect, fresh }
   }
-  // 属性入口不设置 initial，避免管理器自动登录。刷新后按名称和端点定位，不能沿用旧下标。
+  // 其他窗口或 MCP 可能已更新目录。按分组、名称和端点重新定位，禁止按旧下标连接。
+  function savedIndex(profiles: Profile[], target: Profile) {
+    return profiles.findIndex(p => p.group === target.group && p.name === target.name && endpoint(p) === endpoint(target))
+  }
+  function openSaved(anchor: string, selected: Profile) {
+    const profiles = profilesError(prefs.saved.profiles) ? [] : prefs.saved.profiles as Profile[]
+    const profile = profiles[savedIndex(profiles, selected)]
+    if (!profile) return notice(new Error('会话已变更，请重新选择'))
+    open(anchor, profile)
+    panel.value!.saved = true
+  }
+  // 属性入口不设置 initial，避免管理器自动登录。
   function properties(anchor: string, defaults: boolean, selected?: Profile) {
     const active = ws.session(anchor)
     const target = selected ?? active?.profile
     const profiles = profilesError(prefs.saved.profiles) ? [] : prefs.saved.profiles as Profile[]
-    const index = !defaults && target ? profiles.findIndex(/* 同名不同主机不能覆盖 */ p =>
-      p.group === target.group && p.name === target.name && endpoint(p) === endpoint(target)) : -1
+    const index = !defaults && target ? savedIndex(profiles, target) : -1
     if (selected && index < 0) return notice(new Error('会话已变更，请重新选择'))
     if (!defaults && !target) return
     const profile = defaults ? newProfile(prefs.saved.sessionDefaults, !!prefs.saved.theme) : profiles[index] ?? target!
@@ -43,12 +54,14 @@ export function useSSH(host: ReturnType<typeof createHost>, terms: Map<string, T
       profile: !defaults && !selected ? { ...profile, display: { ...active?.display } } : profile,
     }
   }
-  // 仅把已确认的外观应用到原标签，保留正在使用的连接端点。
+  // 应用外观和下次记录设置，保留正在使用的连接端点与日志文件。
   function applyAppearance(profile: Profile) {
     const current = panel.value
     if (current?.editor?.mode !== 'current') return
     const session = ws.session(current.anchor)
-    if (session) session.display = { ...profile.display }
+    if (!session) return
+    session.display = { ...profile.display }
+    if (endpoint(session.profile) === endpoint(profile)) session.profile.logging = profile.logging && { ...profile.logging }
   }
   function cancel() {
     if (busy.value) return
@@ -113,10 +126,24 @@ export function useSSH(host: ReturnType<typeof createHost>, terms: Map<string, T
         if (hide) panel.value = { ...current, anchor, initial: profile, prompt: { method: keyFile ? 'key' : 'password', secret: { method: keyFile ? 'key' : 'password', password, keyFile } } }
         return 'trust'
       }
+      // 先启动记录器再挂载终端，避免漏掉第一段服务器输出。
+      const options = profile.logging
+      let log
+      if (options?.autoStart) {
+        try {
+          const path = await logs.StartLog(result.id, options)
+          log = { path, options: { ...options } }
+        } catch (err) { notice(new Error('SSH 已连接，但未能开始记录日志：' + String(err))) }
+      }
       // 手动登录新建/复制时插入独立标签。重连或从自动连接提示恢复时才原位替换。
       if (!ws.attach(result.id, profile, anchor, reconnect || !!current.prompt)) {
         await port.CloseSSH(result.id)
         throw new Error('原标签已失效')
+      }
+      if (log) {
+        const attached = ws.session(result.id)!
+        attached.log = log
+        attached.hasLog = true
       }
       // 在解除弹窗锁之前完成保存，立即复制或重连也能读到最新的成功记录。
       if (persist !== undefined) await saveLogin(profile, result.id, { method: keyFile ? 'key' : 'password', password, keyFile }, persist)
@@ -250,5 +277,5 @@ export function useSSH(host: ReturnType<typeof createHost>, terms: Map<string, T
     void resize()
     void stream(id, term)
   }
-  return reactive({ panel, copiedProfiles, busy, error, fingerprint, connecting, host, open, properties, applyAppearance, cancel, save, connect, autoConnect, remember, forget, renameCredential, disconnect, mount })
+  return reactive({ panel, copiedProfiles, busy, error, fingerprint, connecting, host, open, openSaved, properties, applyAppearance, cancel, save, connect, autoConnect, remember, forget, renameCredential, disconnect, mount })
 }

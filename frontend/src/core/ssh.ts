@@ -1,6 +1,8 @@
 import { displayError, encodings, type Charset, type Display } from './display'
+import { sessionLogError, type SessionLogging } from './logging'
 
 export interface Profile {
+  logging?: SessionLogging
   keyId?: string
   description?: string
   modifiedAt?: number
@@ -14,13 +16,13 @@ export interface Profile {
 }
 
 export function blank(): Profile {
-  return { keyId: undefined, description: '', modifiedAt: undefined, encoding: 'UTF-8', display: {}, name: '', group: '', host: '', port: 22, user: '' }
+  return { logging: undefined, keyId: undefined, description: '', modifiedAt: undefined, encoding: 'UTF-8', display: {}, name: '', group: '', host: '', port: 22, user: '' }
 }
 
 // 默认属性只预填新建表单，不包含主机、会话标识或登录凭据。
-export type SessionDefaults = Pick<Profile, 'port' | 'user' | 'encoding' | 'display'>
+export type SessionDefaults = Pick<Profile, 'port' | 'user' | 'encoding' | 'display' | 'logging'>
 export function sessionDefaults(p: Profile): SessionDefaults {
-  return { port: p.port, user: p.user, encoding: p.encoding, display: { ...p.display } }
+  return { port: p.port, user: p.user, encoding: p.encoding, display: { ...p.display }, logging: p.logging && { ...p.logging } }
 }
 
 // 复用会话字段校验。模板允许留空用户名，正式登录仍须填写。
@@ -37,7 +39,7 @@ export function newProfile(value: unknown, inheritGlobal = false): Profile {
   // 未指定模板时以 XTerm 起步。已显式选过全局配色时继续继承用户选择。
   if (defaultsError(value)) return inheritGlobal ? blank() : { ...blank(), display: { theme: 'xterm' } }
   const p = value as SessionDefaults
-  return { ...blank(), ...p, display: { ...p.display } }
+  return { ...blank(), ...p, display: { ...p.display }, logging: p.logging && { ...p.logging } }
 }
 
 export function profileError(value: unknown): string {
@@ -50,6 +52,10 @@ export function profileError(value: unknown): string {
   if (p.modifiedAt !== undefined && (!Number.isSafeInteger(p.modifiedAt) || p.modifiedAt < 0 || p.modifiedAt > 8640000000000000))
     return '修改时间无效'
   if (p.encoding !== undefined && !encodings.includes(p.encoding)) return '会话编码无效'
+  if (p.logging !== undefined) {
+    const error = sessionLogError(p.logging)
+    if (error) return error
+  }
   if (p.display !== undefined) {
     const error = displayError(p.display)
     if (error) return error

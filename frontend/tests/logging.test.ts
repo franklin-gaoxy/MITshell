@@ -1,6 +1,6 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { expect, it } from 'vitest'
-import { logDefaults, logError } from '../src/core/logging'
+import { logDefaults, logError, logPreview, sessionLogDefaults, sessionLogError } from '../src/core/logging'
 import { memoryPreferences } from './fixtures'
 import { usePreferences } from '../src/core/settings'
 import { createDispatcher, type Intent } from '../src/core/send'
@@ -37,4 +37,17 @@ it('单会话阻塞时限制排队条数与字节，其他会话仍可中断并�
   await Promise.all(pending)
   expect((await dispatch({ ...request, text: '中'.repeat(350000) }))[0].result.status).toBe('rejected')
   expect((await dispatch(request))[0].result.status).toBe('fulfilled')
+})
+
+it('会话日志模板限制路径和类型，预览区分文件名和行首时间', () => {
+  const settings = sessionLogDefaults()
+  expect(settings.autoStart).toBe(false)
+  expect(sessionLogError(settings)).toBe('')
+  for (const patch of [{ directory: '..' }, { filename: 'a/b.log' }, { filename: 'a.exe' }, { filename: 'NUL.log' },
+    { autoStart: 'true' }, { timeFormat: '%q' }, { timeFormat: '' }, { sizeMiB: -1 }])
+    expect(sessionLogError({ ...settings, ...patch })).toBeTruthy()
+  const now = new Date(2027, 0, 2, 3, 4, 5, 6)
+  const profile = { name: 'db/a:b', user: 'demo', host: 'host.example' }
+  expect(logPreview(settings.filename, profile, true, now)).toBe('db_a_b_2027-01-02_03-04-05.log')
+  expect(logPreview('[%a.%N #%l] %% %u@%{h}', profile, false, now)).toBe('[2027/1/2 03:04:05.006 #1] % demo@host')
 })

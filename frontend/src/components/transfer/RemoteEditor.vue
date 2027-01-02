@@ -87,7 +87,6 @@ async function act(action: 'open' | 'pick' | 'stop', remote = '') {
   </DialogFrame>
 </template>
 <style scoped>
-.remote-editor { width: min(540px, 95vw) }
 .message { overflow: auto; overflow-wrap: anywhere }
 fieldset { min-width: 0; margin: var(--gap) 0; padding: var(--inset); border: 1px solid var(--line) }
 label { display: flex; gap: var(--gap); align-items: center; margin-bottom: var(--gap) }

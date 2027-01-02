@@ -18,6 +18,11 @@ func (b *Bridge) PickDataDirectory() (string, error) {
 	return runtime.OpenDirectoryDialog(b.ctx, runtime.OpenDialogOptions{Title: "选择 MITshell 数据目录", CanCreateDirectories: true})
 }
 
+// PickLogDirectory 仅选择目标文件夹，不更改数据目录或启动日志。
+func (b *Bridge) PickLogDirectory() (string, error) {
+	return runtime.OpenDirectoryDialog(b.ctx, runtime.OpenDialogOptions{Title: "选择日志保存目录", CanCreateDirectories: true})
+}
+
 // SavePreferencesAt 在用户点确定时登记迁移，取消设置不产生目录变化。
 func (b *Bridge) SavePreferencesAt(global map[string]any, dest string, reuse bool) error {
 	// 沿用窗口的设置版本检查。

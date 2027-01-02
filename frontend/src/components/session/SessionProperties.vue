@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
 import KeySelect from './KeySelect.vue'
-import type { KeyPort } from '../../adapters/host'
+import SessionLogFields from './SessionLogFields.vue'
+import type { LogPort } from '../../core/logging'
+import type { DirectoryPort, KeyPort } from '../../adapters/host'
 import { validFolder } from '../../core/catalog'
 import { encodings } from '../../core/display'
 import { usePreferences } from '../../core/settings'
@@ -11,7 +13,7 @@ import DisplayPreview from '../terminal/DisplayPreview.vue'
 import DisplayFields from '../terminal/DisplayFields.vue'
 import logo from '../../../../logo.svg'
 
-const props = defineProps<{ keys: KeyPort; initial: Profile; mode?: 'current' | 'default' | 'saved'; editing: boolean; groups: string[]; busy: boolean; error: string }>()
+const props = defineProps<{ logs: LogPort; directory: DirectoryPort; keys: KeyPort; initial: Profile; mode?: 'current' | 'default' | 'saved'; editing: boolean; groups: string[]; busy: boolean; error: string }>()
 const emit = defineEmits<{ cancel: []; browse: [display: NonNullable<Profile['display']>]; save: [profile: Profile]; login: [profile: Profile]; saveConnect: [profile: Profile] }>()
 const prefs = usePreferences()
 const draft = ref({ ...props.initial, encoding: props.initial.encoding ?? 'UTF-8', display: { ...props.initial.display } })
@@ -21,6 +23,7 @@ const categories = [
   { name: '连接', children: ['用户身份验证', 'SSH'] },
   { name: '终端', children: ['字符编码'] },
   { name: '外观', children: ['突出'] },
+  { name: '高级', children: ['日志记录'] },
 ]
 const defaults = props.mode === 'default'
 const title = defaults ? '默认会话属性' : props.mode === 'current' ? '当前会话属性'
@@ -44,7 +47,7 @@ async function submit(save: boolean) {
   issue.value = defaults ? defaultsError(sessionDefaults(p)) : profileError(p)
   if (!issue.value && p.group && !props.groups.includes(p.group) && !validFolder(p.group)) issue.value = '文件夹路径无效'
   if (issue.value) {
-    select(/字号|字体|行间距|配色|外观|光标/.test(issue.value) ? '外观' : /高亮|突出/.test(issue.value) ? '突出' : '连接')
+    select(issue.value.includes('日志') ? '日志记录' : /字号|字体|行间距|配色|外观|光标/.test(issue.value) ? '外观' : /高亮|突出/.test(issue.value) ? '突出' : '连接')
     await nextTick()
     const label = defaults ? (issue.value.includes('端口') ? '端口号' : '用户名') : !p.name ? '名称' : !p.host ? '主机' : !p.user ? '用户名' : ''
     body.value?.querySelector<HTMLInputElement>(label ? '[aria-label="' + label + '"]' : 'input:invalid')?.focus()
@@ -77,7 +80,7 @@ async function submit(save: boolean) {
         </nav>
       </aside>
       <section ref="body" class="property-page">
-        <h2>{{ page === '突出' ? '外观 > 突出' : page }}</h2>
+        <h2>{{ page === '日志记录' || page === '高级' ? '高级 > 日志记录' : page === '突出' ? '外观 > 突出' : page }}</h2>
         <template v-if="page === '连接'">
           <fieldset>
             <legend>常规</legend>
@@ -99,7 +102,7 @@ async function submit(save: boolean) {
             <label>字符编码:<select v-model="draft.encoding" aria-label="字符编码">
               <option v-for="name in encodings" :key="name">{{ name }}</option>
             </select></label>
-            <p v-if="defaults">仅预填新建会话的端口、用户名、字符编码和外观。用户名可留空。</p>
+            <p v-if="defaults">仅预填新建会话的端口、用户名、字符编码、外观和日志设置。用户名可留空。</p>
             <p v-else-if="mode === 'current'">“确定”{{ editing ? '更新已保存的会话' : '另存为新会话' }}并应用外观。连接参数下次从管理器打开时生效。</p>
             <p v-else-if="saveOnConnect">“保存并连接”先保存会话，再登录。登录成功后默认记住所用凭据。</p>
             <p v-else>“确定”保存会话属性。“连接”仅用于本次登录。</p>
@@ -124,6 +127,8 @@ async function submit(save: boolean) {
           </select></label>
           <p>请选择与远端系统一致的编码。更改在下次连接时生效。</p>
         </fieldset>
+        <SessionLogFields v-else-if="page === '高级' || page === '日志记录'" v-model="draft.logging"
+          :profile="draft" :logs="logs" :directory="directory" :defaults="defaults" />
         <template v-else>
           <template v-if="page === '外观'">
             <div>预览:</div>

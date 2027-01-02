@@ -79,8 +79,16 @@ func (b *Bridge) OpenLog(id string) error {
 	return cmd.Process.Release()
 }
 
-func (b *Bridge) OpenLogs() error {
-	dir := b.transport.LogRoot()
+func (b *Bridge) OpenLogs(id, dir string) error {
+	if file, err := b.transport.LogPath(id); err == nil {
+		dir = filepath.Dir(file)
+	}
+	if !session.ValidLogDirectory(dir) {
+		return os.ErrInvalid
+	}
+	if dir == "" {
+		dir = b.transport.LogRoot()
+	}
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}

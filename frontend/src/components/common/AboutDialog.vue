@@ -6,9 +6,10 @@ import logo from '../../../../logo.svg'
 
 const emit = defineEmits<{ cancel: [] }>()
 const feedback = ref('')
-async function copy() {
+async function copy(event: MouseEvent) {
+  const view = (event.currentTarget as HTMLElement).ownerDocument.defaultView!
   try {
-    await navigator.clipboard.writeText(versionText)
+    await view.navigator.clipboard.writeText(versionText)
     feedback.value = '已复制'
   } catch {
     feedback.value = '请选中版本信息手动复制'
@@ -44,7 +45,6 @@ async function copy() {
 </template>
 
 <style scoped>
-.about-dialog { width: min(492px, 96vw) }
 .about-body { padding: 18px 20px 12px; background: var(--paper); overflow: auto; user-select: text }
 .identity { display: flex; align-items: center; gap: 12px; margin-bottom: 16px }
 .identity img { width: 46px }

@@ -16,7 +16,11 @@
   border-color: var(--accent);
 }
 :is(.ssh-catalog, .ssh-properties, .ssh-login, .ssh-confirm) .caption button:hover { background: var(--danger); color: white }
-.ssh-catalog { width: min(960px, 96vw); height: min(670px, 94dvh) }
+.ssh-catalog {
+  width: min(960px, 96vw);
+  height: min(670px, 94dvh);
+  font-family: "Microsoft YaHei UI", var(--ui-font);
+}
 .catalog-content { display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 3px 10px 0; gap: 5px }
 .catalog-tools, .catalog-path { display: flex; align-items: center; gap: 2px }
 .catalog-tools button, .catalog-path button { height: calc(var(--button) + 2px); min-width: var(--button); padding: 0 3px }
@@ -39,9 +43,13 @@
   border: 1px solid var(--edge);
   position: relative;
   --rule: var(--skin-line, #e9eff5);
+  --catalog-row: calc(var(--ui-size) + 7px);
 }
 .catalog-grid:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px }
 .catalog-grid table {
+  font: inherit;
+  color: inherit;
+  line-height: calc(var(--ui-size) + 4px);
   width: 100%;
   min-width: 734px;
   table-layout: fixed;
@@ -52,7 +60,8 @@
 .catalog-grid :is(td, th) {
   padding: 0 4px;
   text-align: left;
-  height: calc(var(--item-h) - 2px);
+  height: var(--catalog-row);
+  vertical-align: middle;
   border-right: 1px solid var(--rule);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -60,13 +69,18 @@
 .catalog-grid :is(td, th):last-child { border: 0 }
 .catalog-grid .filler td { height: 100% }
 .catalog-grid th { position: sticky; top: 0; z-index: 1; font-weight: 400; background: var(--paper); padding: 0 }
-.catalog-grid th button { justify-content: flex-start; width: 100%; height: var(--item-h); padding-left: 4px }
-.catalog-grid th:not([aria-sort=none]) { background: var(--skin-selected, #daecfa) }
+.catalog-grid th button { justify-content: flex-start; width: 100%; height: calc(var(--catalog-row) + 1px); padding-left: 3px }
+.catalog-grid:focus-within th:not([aria-sort=none]) { background: var(--skin-selected, #daecfa) }
 .catalog-grid th i { border: 4px solid transparent; border-bottom-color: var(--skin-muted, #7a8188); margin: -4px 0 0 2px }
 .catalog-grid th .reverse { transform: rotate(180deg); margin-top: 4px }
 .catalog-grid tbody tr:not(.filler):hover { background: var(--hover) }
 .catalog-grid tbody tr[aria-selected=true] { background: var(--selected); outline: 1px solid var(--highlight); outline-offset: -1px }
+.catalog-grid:not(:focus-within) tbody tr[aria-selected=true] {
+  background: color-mix(in srgb, var(--edge) 32%, var(--paper));
+  outline-color: var(--edge);
+}
 .catalog-grid td img, .folder-icon { display: inline-block; width: var(--icon); vertical-align: middle; margin-right: var(--gap) }
+.catalog-grid td :is(img, .folder-icon) { margin-right: 2px }
 .folder-icon { position: relative; background: #ffcb56; height: 10px; border-radius: 1px 2px 2px; box-shadow: 0 -2px #f2aa15 }
 .folder-icon::before { content: ""; position: absolute; width: 48%; height: 3px; top: -4px; background: #f2aa15; border-radius: 2px 3px 0 0 }
 .catalog-grid p { position: absolute; inset: 52px 0 auto; text-align: center; color: var(--muted); pointer-events: none }

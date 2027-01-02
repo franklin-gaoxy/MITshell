@@ -8,9 +8,10 @@ body {
 }
 main, .pane { display: flex; flex-direction: column }
 main { height: 100dvh }
-main > *, header > *, .tabbar, .compose > * { box-sizing: border-box; flex: none }
-.workspace, .panes, .pane, .terminal-pane { flex: 1 1 0; min-width: 0; min-height: 0 }
-.workspace, .panes, .compose-body { display: flex }
+main > *, .terminal-area > *, header > *, .tabbar, .compose > * { box-sizing: border-box; flex: none }
+.work-area, .terminal-area, .workspace, .panes, .pane, .terminal-pane { flex: 1 1 0; min-width: 0; min-height: 0 }
+.terminal-area { display: flex; flex-direction: column }
+.work-area, .workspace, .panes, .compose-body { display: flex }
 .menubar, .strip, .tabbar, .tabs, .tab, .compose-title, .statusbar, .statusbar span:not(.status-text) {
   display: flex;
   align-items: center;
@@ -76,12 +77,12 @@ header .strip { padding: 0 3px 0 10px }
 
 .panes { background: var(--face); overflow: hidden }
 .panes.down { flex-direction: column; overflow-y: auto }
-.right.multiple .pane { min-width: min(120px, 23vw) }
+.right.multiple .pane { min-width: min(120px, 23%) }
 .down.multiple .pane { min-height: 64px }
 .full .down.multiple .pane { min-height: 0 }
 .pane { container-type: inline-size; overflow: hidden; --selection: var(--tab-passive); position: relative }
 .pane.active { --selection: var(--tab-active) }
-main:has(.compose:focus-within, dialog[open]) .pane, body:has(.dropdown) .pane { --selection: var(--tab-passive) }
+main:has(.compose:focus-within, .session-sidebar:focus-within, dialog[open]) .pane, body:has(.dropdown) .pane { --selection: var(--tab-passive) }
 .tabbar { height: var(--tabs-h); border-bottom: 2px solid var(--selection); overflow: hidden }
 .tabs { min-width: 0; overflow-x: auto; scrollbar-width: none; height: 100%; overscroll-behavior-x: contain }
 .tab {

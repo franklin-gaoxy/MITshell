@@ -146,7 +146,6 @@ function cancel() {
 </template>
 
 <style scoped>
-.highlight-manager { width: min(616px, 96vw) }
 .library { padding: 10px 12px 0; overflow: auto }
 fieldset { min-width: 0; margin: 0 0 10px; border: 1px solid var(--line); padding: 6px 12px 12px }
 .list-layout { display: grid; grid-template-columns: minmax(0, 1fr) 124px; gap: 8px }

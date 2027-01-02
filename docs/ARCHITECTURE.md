@@ -16,6 +16,12 @@ core/delivery.ts → core/send.ts →  Transport.send(Input)  →  Receipt
 
 应用以 Windows 桌面为首个目标。Vue 负责界面，xterm.js 处理终端控制序列，CodeMirror 6 管理文本编辑与撤销栈。终端和编辑器对象由视图管理，不进入可序列化的 Pinia 状态。窗口生命周期由宿主管理。当前 Go 入口仅在 desktop 构建标签下编译。Go 单测可在没有前端产物时执行。
 
+## Windows 独立对话框
+
+[桌面适配](../dialogs_desktop_windows.go) 集中处理 Wails 2.17.4 的内部窗口与 Chromium 字段，升级 Wails 或 go-webview2 时需复核字段、接口和 Windows 实测。每个主窗口进程在自己的 UI 线程上管理一组 Win32 顶层窗口，主窗口持有所有权。宿主只将已登记的单次窗口标识和 `about:blank` 关联到新控制器，限制子窗口导航，不在子窗口重复注入 Bridge。
+
+[前端适配](../frontend/src/adapters/dialogWindow.ts) 先将兼容模式下的空白子窗口初始化为 HTML 标准模式，再同步主界面样式，确保表格使用正常的字体继承规则。DialogFrame 通过 Vue Teleport 移动同一份表单。原组件继续管理状态、校验与取消。系统关闭经 `dialog-cancel` 回到对应组件，卸载时释放控制器并恢复下一层。宿主接口不匹配或创建失败时保留应用内对话框。
+
 ## SFTP 通道
 
 files 动作锁定原会话。FileDialog 通过 FilePort 调用 transfer_desktop.go，普通传输和创建工作副本共用窗口级 transferSlot。Gate 在分块边界等待恢复，取消上下文也能解除等待。LocalView 接受主目录、用户输入的本机绝对路径、原生目录选择结果和已列出的子目录。前端可展示本地目录路径，双栏传输只提交浏览令牌和单项名称。宿主复查目录、会话、类型和文件身份。文件字节不经过 WebView、命令分发或终端日志。双栏 sftp-progress 带会话、已传字节、总字节和任务 ID。
@@ -56,7 +62,7 @@ internal/session/charset.go 使用 x/text 的编码器与独立流式读取器�
 
 ## 输出与可靠性
 
-session.Manager 在每个连接上仅允许一个 Read，最多 32 KiB。xterm 消费回调再拉下一块。io.Pipe 无额外排队，SSH 通道自身的流量控制限制未消费数据。原始日志在解码前截取，文本日志在解码后写入，每个连接独立同步写盘，慢盘会降低该会话读取速度。写入或轮转失败通过 log-failed 事件通知并停记。发送队列按目标分别计算未完成请求与 UTF-8 字节。
+session.Manager 在每个连接上仅允许一个 Read，最多 32 KiB。xterm 消费回调再拉下一块。io.Pipe 无额外排队，SSH 通道自身的流量控制限制未消费数据。会话日志配置只在桌面端使用，MCP 会话详情不公开本机日志路径。useSSH 在核验指纹后、挂载终端前按会话选项调用 StartLog，手动记录和自动记录共用同一记录器。原始日志在解码前截取，文本日志在解码后写入，每个连接独立同步写盘，慢盘会降低该会话读取速度。写入或轮转失败通过 log-failed 事件通知并停记。发送队列按目标分别计算未完成请求与 UTF-8 字节。
 
 终端尺寸变化去抖后发送有效行列，隐藏的零尺寸不传到远端。不得把输出正文放进响应式状态或每个字符触发整页更新。高输出、中断、切换焦点和关窗优先使用可控的本地流测试。
 

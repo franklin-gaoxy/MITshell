@@ -7,7 +7,9 @@
 | 要改什么 | 目录或入口 | 职责 |
 | --- | --- | --- |
 | Windows 窗口、桌面桥接 | [main.go](../main.go)、[storage_desktop.go](../storage_desktop.go)、[transfer_desktop.go](../transfer_desktop.go)、[control_desktop.go](../control_desktop.go) | 同属根目录 Go 桌面入口，按存储、文件选择、AI 控制拆分 Bridge 方法。通过 desktop 构建标签编译 |
+| 独立对话框 | [DialogFrame.vue](../frontend/src/components/common/DialogFrame.vue)、[dialogWindow.ts](../frontend/src/adapters/dialogWindow.ts)、[dialogs_desktop_windows.go](../dialogs_desktop_windows.go)、[internal/dialogwindow/](../internal/dialogwindow/) | Vue 保留组件和业务事件，桌面桥接负责 UI 线程调度，原生宿主管理窗口、焦点和 WebView2 生命周期 |
 | SSH、终端输入 | [internal/session/](../internal/session/) | ssh.go 管连接，input.go 管输入与回执，files.go 按连接 ID 提供已认证的 SSH 连接 |
+| 会话日志 | [SessionLogFields.vue](../frontend/src/components/session/SessionLogFields.vue)、[logging.ts](../frontend/src/core/logging.ts)、[log.go](../internal/session/log.go)、[log_format.go](../internal/session/log_format.go) | 属性页共用模板校验与预览，useSSH 在挂载终端前按需开启，useLogs 管理手动操作，后端按连接写盘 |
 | 文件传输界面 | [frontend/src/components/transfer/](../frontend/src/components/transfer/) | FileDialog 组装窗口，FileList 复用左右列表，FileEditDialog 处理目录和改名，RemoteEditor 负责本地编辑与同步管理，useFileSelection 管选区，useDualTransfer 与 useTransferQueue 管调度和计速，TransferQueue 展示进度与日志 |
 | 文件传输后端 | [internal/transfer/](../internal/transfer/)、[桌面适配](../transfer_desktop.go) | ListLocal → LocalView.Browse，TransferItem → LocalView.Transfer。transfer.go 管 SFTP 子通道和单文件，folders.go 管递归，file_actions.go 和 file_batch.go 管远端变更，publish_* 保证同名不覆盖，pause.go 管暂停恢复，editor.go 管副本和冲突校验，[编辑器适配](../editor_desktop.go) 管宿主启动与回传询问 |
 | 会话配置、授权和审计 | [internal/prefs/](../internal/prefs/) | location.go 定位数据目录，sessions.go 管会话树，ai.go 解析权限，audit.go 记录摘要 |
@@ -48,6 +50,7 @@
 
 - [composables/](../frontend/src/composables/) 连接用户动作、业务状态和界面。普通命令依次经过 useCommands、useShell.deliver、createDelivery、createDispatcher。详见 [发送协议](PROTOCOL.md)。
 - [core/](../frontend/src/core/) 维护工作区、快捷键、设置、输入与终端任务状态。[adapters/host.ts](../frontend/src/adapters/host.ts) 对接桌面宿主。业务组件不直接依赖 Wails 绑定。
+- [SessionSidebar.vue](../frontend/src/components/session/SessionSidebar.vue) 显示侧边栏。[catalog.ts](../frontend/src/core/catalog.ts) 的 sessionTree、treeRows 负责多级目录和过滤，[useSSH.ts](../frontend/src/composables/useSSH.ts) 的 openSaved 核对目标后进入现有登录流程。
 - [styles/](../frontend/src/styles/) 管理公共变量、布局和控件。组件测试见 [frontend/tests/](../frontend/tests/)。
 
 ## 验证与提交范围

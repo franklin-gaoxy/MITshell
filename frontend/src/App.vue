@@ -15,6 +15,7 @@ import StatusBar from './components/layout/StatusBar.vue'
 import FileDialog from './components/transfer/FileDialog.vue'
 import LogDialog from './components/session/LogDialog.vue'
 import KeyManager from './components/session/KeyManager.vue'
+import SessionSidebar from './components/session/SessionSidebar.vue'
 import SSHManager from './components/session/SSHManager.vue'
 import TerminalView from './components/terminal/TerminalView.vue'
 import SplitPane from './components/terminal/SplitPane.vue'
@@ -47,23 +48,30 @@ const { ai, toggleHeader, fileTarget, keyManager, highlights, highlightError, br
       </div>
       <AddressBar :address="prefs.headerExpanded && bars.address" @activate="activate" />
     </header>
-    <div class="workspace">
-      <aside v-show="!ws.fullscreen"><slot name="left" /></aside>
-      <div v-if="!ws.active" class="empty-workspace">
-        <button @click="run('new-tab')">新建 SSH 会话…</button>
-        <button @click="run('ssh')">打开会话管理器…</button>
+    <div class="work-area">
+      <KeepAlive>
+        <SessionSidebar v-if="bars.sidebar && !ws.fullscreen" @close="run('session-sidebar')"
+          @manage="run('ssh')" @connect="run('ssh', ws.active, $event)" @edit="run('session-properties', ws.active, $event)" />
+      </KeepAlive>
+      <div class="terminal-area">
+        <div class="workspace">
+          <div v-if="!ws.active" class="empty-workspace">
+            <button @click="run('new-tab')">新建 SSH 会话…</button>
+            <button @click="run('ssh')">打开会话管理器…</button>
+          </div>
+          <SplitPane v-else @run="run" @activate="activate" @context="tabContext">
+            <template #default="{ id }">
+              <TerminalView :id="id" @register="register" @change="sync" @context="context"
+                @send="send" @ime="ai.ime" @error="notice" />
+            </template>
+          </SplitPane>
+          <aside v-show="!ws.fullscreen"><slot name="right" /></aside>
+        </div>
+        <QuickCommandBar v-if="ws.active" v-show="!ws.fullscreen && bars.quick" v-model:group="commands.group" @quick="quick" @manage="run('manage-commands')" />
+        <ComposePane v-if="ws.active" v-show="!ws.fullscreen && bars.compose" ref="composer" :hint="controls.hint('submit')"
+          :private-mode="commands.privateMode" @run="run" @scope="commands.setScope" @height="commands.resize" @privacy="commands.privateMode = !commands.privateMode" />
       </div>
-      <SplitPane v-else @run="run" @activate="activate" @context="tabContext">
-        <template #default="{ id }">
-          <TerminalView :id="id" @register="register" @change="sync" @context="context"
-            @send="send" @ime="ai.ime" @error="notice" />
-        </template>
-      </SplitPane>
-      <aside v-show="!ws.fullscreen"><slot name="right" /></aside>
     </div>
-    <QuickCommandBar v-if="ws.active" v-show="!ws.fullscreen && bars.quick" v-model:group="commands.group" @quick="quick" @manage="run('manage-commands')" />
-    <ComposePane v-if="ws.active" v-show="!ws.fullscreen && bars.compose" ref="composer" :hint="controls.hint('submit')"
-      :private-mode="commands.privateMode" @run="run" @scope="commands.setScope" @height="commands.resize" @privacy="commands.privateMode = !commands.privateMode" />
     <StatusBar v-show="!ws.fullscreen && bars.status" :terminal="activeTerm" :locks="locks"
       :status="status" @logs="run('logs')">
       <AISharing v-if="ai.enabled" :ai="ai" />

@@ -16,9 +16,10 @@ function reset() {
   draft.value.colors = {}
   feedback.value = ''
 }
-async function copy() {
+async function copy(event: MouseEvent) {
+  const view = (event.currentTarget as HTMLElement).ownerDocument.defaultView!
   try {
-    await navigator.clipboard.writeText(JSON.stringify({ ...draft.value, colors: colors.value }, null, 2))
+    await view.navigator.clipboard.writeText(JSON.stringify({ ...draft.value, colors: colors.value }, null, 2))
     feedback.value = '已复制，可粘贴到 UTF-8 JSON 文件中。'
   } catch { feedback.value = '无法访问剪贴板，请检查权限。' }
 }
@@ -71,7 +72,6 @@ function cancel() {
 </template>
 
 <style scoped>
-.style-dialog { width: min(548px, 96vw) }
 .style-body { min-height: 0; overflow: auto; padding: 14px 14px 8px }
 .style-header, label { display: flex; align-items: center; gap: 8px; white-space: nowrap }
 .style-header { gap: 16px }

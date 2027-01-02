@@ -251,3 +251,34 @@ func TestLegacyBackupWithoutPrimary(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestSessionLogSettingsRoundTrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	s := NewDirectoryStore(path)
+	s.Load()
+	opts := map[string]any{"autoStart": true, "mode": "text", "sizeMiB": 10, "directory": `H:\logs`, "filename": "%n_%t.log", "timestamp": true, "timeFormat": "[%a]"}
+	rows := []any{
+		map[string]any{"name": "old", "group": ""},
+		map[string]any{"name": "new", "group": "", "logging": opts},
+	}
+	if _, err := s.Save(map[string]any{"profiles": rows, "sessionDefaults": map[string]any{"logging": opts}}); err != nil {
+		t.Fatal(err)
+	}
+	loaded := NewDirectoryStore(path).Load().Global
+	if loaded["sessionDefaults"].(map[string]any)["logging"].(map[string]any)["autoStart"] != true {
+		t.Fatal("lost defaults")
+	}
+	entries := loaded["profiles"].([]any)
+	if len(entries) != 2 {
+		t.Fatal("lost profile")
+	}
+	for _, entry := range entries {
+		p := entry.(map[string]any)
+		if p["name"] == "old" && p["logging"] != nil {
+			t.Fatal("changed old profile")
+		}
+		if p["name"] == "new" && p["logging"].(map[string]any)["directory"] != opts["directory"] {
+			t.Fatal("lost logging")
+		}
+	}
+}

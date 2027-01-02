@@ -22,6 +22,9 @@ export interface DirectoryPort {
   SavePreferencesAt(global: Record<string, unknown>, dest: string, reuse: boolean): Promise<void>
 }
 export type Bridge = FilePort & KeyPort & DirectoryPort & SSHPort & LogPort & SecretPort & {
+  PrepareDialog(id: string, title: string, width: number, height: number): Promise<boolean>
+  ShowDialog(id: string, title: string): Promise<boolean>
+  DisposeDialog(id: string): Promise<void>
   AIState(): Promise<AIState>
   RecentAI(): Promise<AIEvent[]>
   RecordAI(owner: string, terminal: string, action: string, result: string): Promise<void>
